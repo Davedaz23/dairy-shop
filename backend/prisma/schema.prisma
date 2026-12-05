@@ -1,0 +1,451 @@
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum SalesChannel {
+  TELEGRAM
+  WALK_IN
+}
+
+enum Fulfillment {
+  PICKUP
+  DELIVERY
+  IN_STORE
+}
+
+enum OrderStatus {
+  PENDING
+  CONFIRMED
+  PREPARING
+  READY_FOR_PICKUP
+  OUT_FOR_DELIVERY
+  DELIVERED
+  CANCELLED
+}
+
+enum PaymentStatus {
+  UNPAID
+  PENDING_VERIFICATION
+  PARTIALLY_PAID
+  PAID
+  REFUNDED
+}
+
+enum PaymentEntryStatus {
+  PENDING_VERIFICATION
+  VERIFIED
+  REJECTED
+}
+
+enum PaymentKind {
+  PAYMENT
+  REFUND
+}
+
+enum DeliveryStatus {
+  UNASSIGNED
+  ASSIGNED
+  OUT_FOR_DELIVERY
+  DELIVERED
+  FAILED
+  CANCELLED
+}
+
+enum MovementType {
+  INITIAL
+  PURCHASE
+  WALK_IN_SALE
+  TELEGRAM_ORDER
+  CANCELLATION
+  ADJUSTMENT
+  EXPIRED
+  DAMAGED
+}
+
+enum NotificationStatus {
+  PENDING
+  SENDING
+  SENT
+  FAILED
+}
+
+model Role {
+  id          String           @id @default(uuid()) @db.Uuid
+  name        String           @unique
+  permissions RolePermission[]
+  users       AdminUser[]
+}
+
+model Permission {
+  id    String           @id @default(uuid()) @db.Uuid
+  code  String           @unique
+  roles RolePermission[]
+}
+
+model RolePermission {
+  roleId       String     @db.Uuid
+  permissionId String     @db.Uuid
+  role         Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+}
+
+/// Staff accounts, including delivery personnel.
+model AdminUser {
+  id             String         @id @default(uuid()) @db.Uuid
+  username       String         @unique
+  fullName       String
+  passwordHash   String
+  roleId         String         @db.Uuid
+  role           Role           @relation(fields: [roleId], references: [id])
+  telegramId     BigInt?        @unique
+  isActive       Boolean        @default(true)
+  failedAttempts Int            @default(0)
+  lockedUntil    DateTime?      @db.Timestamptz(3)
+  createdAt      DateTime       @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime       @updatedAt @db.Timestamptz(3)
+  refreshTokens  RefreshToken[]
+}
+
+model RefreshToken {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @db.Uuid
+  user      AdminUser @relation(fields: [userId], references: [id], onDelete: Cascade)
+  familyId  String    @db.Uuid
+  tokenHash String    @unique
+  expiresAt DateTime  @db.Timestamptz(3)
+  revokedAt DateTime? @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @db.Timestamptz(3)
+
+  @@index([familyId])
+  @@index([userId])
+}
+
+model Customer {
+  id         String            @id @default(uuid()) @db.Uuid
+  telegramId BigInt            @unique
+  firstName  String
+  lastName   String?
+  username   String?
+  phone      String?
+  language   String            @default("en")
+  createdAt  DateTime          @default(now()) @db.Timestamptz(3)
+  updatedAt  DateTime          @updatedAt @db.Timestamptz(3)
+  addresses  CustomerAddress[]
+  orders     Order[]
+}
+
+model ApartmentBuilding {
+  id              String            @id @default(uuid()) @db.Uuid
+  name            String            @unique
+  deliveryFee     Decimal           @default(0) @db.Decimal(12, 2)
+  isActive        Boolean           @default(true)
+  deliveryEnabled Boolean           @default(true)
+  blocks          ApartmentBlock[]
+  addresses       CustomerAddress[]
+}
+
+model ApartmentBlock {
+  id         String            @id @default(uuid()) @db.Uuid
+  buildingId String            @db.Uuid
+  building   ApartmentBuilding @relation(fields: [buildingId], references: [id])
+  name       String
+  isActive   Boolean           @default(true)
+  addresses  CustomerAddress[]
+
+  @@unique([buildingId, name])
+}
+
+model CustomerAddress {
+  id           String            @id @default(uuid()) @db.Uuid
+  customerId   String            @db.Uuid
+  customer     Customer          @relation(fields: [customerId], references: [id])
+  buildingId   String            @db.Uuid
+  building     ApartmentBuilding @relation(fields: [buildingId], references: [id])
+  blockId      String?           @db.Uuid
+  block        ApartmentBlock?   @relation(fields: [blockId], references: [id])
+  floor        String
+  apartment    String
+  phone        String
+  instructions String?
+  isArchived   Boolean           @default(false)
+
+  @@index([customerId])
+}
+
+model ProductCategory {
+  id        String    @id @default(uuid()) @db.Uuid
+  name      String    @unique
+  nameAm    String?
+  sortOrder Int       @default(0)
+  isActive  Boolean   @default(true)
+  products  Product[]
+}
+
+model ProductUnit {
+  id       String    @id @default(uuid()) @db.Uuid
+  name     String    @unique
+  symbol   String
+  products Product[]
+}
+
+model ProductImage {
+  id        String   @id @default(uuid()) @db.Uuid
+  mimeType  String
+  data      Bytes
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  product   Product?
+}
+
+model Product {
+  id                String              @id @default(uuid()) @db.Uuid
+  categoryId        String              @db.Uuid
+  category          ProductCategory     @relation(fields: [categoryId], references: [id])
+  unitId            String              @db.Uuid
+  unit              ProductUnit         @relation(fields: [unitId], references: [id])
+  unitSize          Decimal             @default(1) @db.Decimal(12, 3)
+  name              String
+  nameAm            String?
+  description       String?
+  imageId           String?             @unique @db.Uuid
+  image             ProductImage?       @relation(fields: [imageId], references: [id])
+  price             Decimal             @db.Decimal(12, 2)
+  stockQuantity     Decimal             @default(0) @db.Decimal(12, 3)
+  minOrderQuantity  Decimal             @default(1) @db.Decimal(12, 3)
+  lowStockThreshold Decimal             @default(0) @db.Decimal(12, 3)
+  tracksBatches     Boolean             @default(false)
+  isActive          Boolean             @default(true)
+  isAvailable       Boolean             @default(true)
+  isFeatured        Boolean             @default(false)
+  createdAt         DateTime            @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime            @updatedAt @db.Timestamptz(3)
+  batches           ProductBatch[]
+  movements         InventoryMovement[]
+  orderItems        OrderItem[]
+
+  @@index([categoryId, isActive])
+}
+
+model ProductBatch {
+  id                String              @id @default(uuid()) @db.Uuid
+  productId         String              @db.Uuid
+  product           Product             @relation(fields: [productId], references: [id])
+  batchNumber       String
+  quantityReceived  Decimal             @db.Decimal(12, 3)
+  remainingQuantity Decimal             @db.Decimal(12, 3)
+  purchaseDate      DateTime            @db.Date
+  expiryDate        DateTime            @db.Date
+  movements         InventoryMovement[]
+
+  @@unique([productId, batchNumber])
+  @@index([productId, expiryDate])
+}
+
+model InventoryMovement {
+  id          String        @id @default(uuid()) @db.Uuid
+  productId   String        @db.Uuid
+  product     Product       @relation(fields: [productId], references: [id])
+  batchId     String?       @db.Uuid
+  batch       ProductBatch? @relation(fields: [batchId], references: [id])
+  orderId     String?       @db.Uuid
+  order       Order?        @relation(fields: [orderId], references: [id])
+  type        MovementType
+  quantity    Decimal       @db.Decimal(12, 3)
+  note        String?
+  createdById String?       @db.Uuid
+  createdAt   DateTime      @default(now()) @db.Timestamptz(3)
+
+  @@index([productId, createdAt])
+  @@index([orderId])
+}
+
+/// Both Telegram orders and walk-in sales, told apart by `channel`.
+model Order {
+  id              String               @id @default(uuid()) @db.Uuid
+  orderNumber     Int                  @unique @default(autoincrement())
+  idempotencyKey  String               @unique
+  channel         SalesChannel
+  fulfillment     Fulfillment
+  status          OrderStatus          @default(PENDING)
+  paymentStatus   PaymentStatus        @default(UNPAID)
+  customerId      String?              @db.Uuid
+  customer        Customer?            @relation(fields: [customerId], references: [id])
+  paymentMethodId String               @db.Uuid
+  paymentMethod   PaymentMethod        @relation(fields: [paymentMethodId], references: [id])
+  subtotal        Decimal              @db.Decimal(12, 2)
+  deliveryFee     Decimal              @default(0) @db.Decimal(12, 2)
+  total           Decimal              @db.Decimal(12, 2)
+  addressSnapshot Json?
+  scheduledSlot   String?
+  note            String?
+  createdById     String?              @db.Uuid
+  createdAt       DateTime             @default(now()) @db.Timestamptz(3)
+  completedAt     DateTime?            @db.Timestamptz(3)
+  items           OrderItem[]
+  history         OrderStatusHistory[]
+  payments        Payment[]
+  delivery        Delivery?
+  movements       InventoryMovement[]
+
+  @@index([customerId, createdAt])
+  @@index([status, createdAt])
+  @@index([channel, completedAt])
+}
+
+model OrderItem {
+  id           String  @id @default(uuid()) @db.Uuid
+  orderId      String  @db.Uuid
+  order        Order   @relation(fields: [orderId], references: [id])
+  productId    String  @db.Uuid
+  product      Product @relation(fields: [productId], references: [id])
+  productName  String
+  unitLabel    String
+  categoryName String
+  unitPrice    Decimal @db.Decimal(12, 2)
+  quantity     Decimal @db.Decimal(12, 3)
+  lineTotal    Decimal @db.Decimal(12, 2)
+
+  @@index([orderId])
+  @@index([productId])
+}
+
+model OrderStatusHistory {
+  id             String       @id @default(uuid()) @db.Uuid
+  orderId        String       @db.Uuid
+  order          Order        @relation(fields: [orderId], references: [id])
+  previousStatus OrderStatus?
+  newStatus      OrderStatus
+  changedBy      String
+  note           String?
+  changedAt      DateTime     @default(now()) @db.Timestamptz(3)
+
+  @@index([orderId])
+}
+
+model PaymentMethod {
+  id                   String    @id @default(uuid()) @db.Uuid
+  code                 String    @unique
+  name                 String
+  requiresVerification Boolean   @default(true)
+  instructions         String?
+  isActive             Boolean   @default(true)
+  orders               Order[]
+  payments             Payment[]
+}
+
+model Payment {
+  id              String             @id @default(uuid()) @db.Uuid
+  orderId         String             @db.Uuid
+  order           Order              @relation(fields: [orderId], references: [id])
+  paymentMethodId String             @db.Uuid
+  paymentMethod   PaymentMethod      @relation(fields: [paymentMethodId], references: [id])
+  kind            PaymentKind        @default(PAYMENT)
+  amount          Decimal            @db.Decimal(12, 2)
+  reference       String?
+  status          PaymentEntryStatus @default(PENDING_VERIFICATION)
+  verifiedById    String?            @db.Uuid
+  verifiedAt      DateTime?          @db.Timestamptz(3)
+  createdAt       DateTime           @default(now()) @db.Timestamptz(3)
+
+  @@index([orderId])
+  @@index([status])
+}
+
+model Delivery {
+  id          String                  @id @default(uuid()) @db.Uuid
+  orderId     String                  @unique @db.Uuid
+  order       Order                   @relation(fields: [orderId], references: [id])
+  buildingId  String                  @db.Uuid
+  status      DeliveryStatus          @default(UNASSIGNED)
+  deliveredAt DateTime?               @db.Timestamptz(3)
+  assignments DeliveryAssignment[]
+  history     DeliveryStatusHistory[]
+
+  @@index([buildingId, status])
+}
+
+model DeliveryAssignment {
+  id           String    @id @default(uuid()) @db.Uuid
+  deliveryId   String    @db.Uuid
+  delivery     Delivery  @relation(fields: [deliveryId], references: [id])
+  staffId      String    @db.Uuid
+  assignedById String    @db.Uuid
+  assignedAt   DateTime  @default(now()) @db.Timestamptz(3)
+  unassignedAt DateTime? @db.Timestamptz(3)
+
+  @@index([staffId, unassignedAt])
+}
+
+model DeliveryStatusHistory {
+  id             String          @id @default(uuid()) @db.Uuid
+  deliveryId     String          @db.Uuid
+  delivery       Delivery        @relation(fields: [deliveryId], references: [id])
+  previousStatus DeliveryStatus?
+  newStatus      DeliveryStatus
+  changedById    String          @db.Uuid
+  note           String?
+  changedAt      DateTime        @default(now()) @db.Timestamptz(3)
+
+  @@index([deliveryId])
+}
+
+model Expense {
+  id          String   @id @default(uuid()) @db.Uuid
+  category    String
+  amount      Decimal  @db.Decimal(12, 2)
+  description String?
+  spentOn     DateTime @db.Date
+  createdById String   @db.Uuid
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([spentOn])
+}
+
+model NotificationLog {
+  id            String             @id @default(uuid()) @db.Uuid
+  dedupeKey     String             @unique
+  chatId        BigInt
+  text          String
+  status        NotificationStatus @default(PENDING)
+  attempts      Int                @default(0)
+  lastError     String?
+  nextAttemptAt DateTime           @default(now()) @db.Timestamptz(3)
+  sentAt        DateTime?          @db.Timestamptz(3)
+  createdAt     DateTime           @default(now()) @db.Timestamptz(3)
+
+  @@index([status, nextAttemptAt])
+}
+
+/// Telegram update ids already handled, so redelivery does nothing.
+model TelegramUpdate {
+  updateId   BigInt   @id
+  receivedAt DateTime @default(now()) @db.Timestamptz(3)
+}
+
+model ApplicationSetting {
+  key       String   @id
+  value     Json
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+}
+
+model AuditLog {
+  id        String   @id @default(uuid()) @db.Uuid
+  actorId   String?  @db.Uuid
+  action    String
+  entity    String
+  entityId  String?
+  details   Json?
+  ip        String?
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([createdAt])
+  @@index([entity, entityId])
+}

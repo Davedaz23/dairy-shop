@@ -1,0 +1,15 @@
+node_modules/
+dist/
+.next/
+out/
+.env
+.env.*
+!.env.example
+backend/src/generated/
+frontend/next-env.d.ts
+*.tsbuildinfo
+*.log
+frontend/deploy-cloudflare-*/
+frontend/dairy-shop-cloudflare-*.zip
+.wrangler/
+.dev.vars

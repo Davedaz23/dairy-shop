@@ -1,0 +1,12 @@
+{
+  "name": "old-shadow-10ac",
+  "main": "./worker.js",
+  "compatibility_date": "2026-12-05",
+  "vars": {
+    "API_ORIGIN": "https://REPLACE-WITH-YOUR-BACKEND.onrender.com"
+  },
+  "assets": {
+    "directory": "./out",
+    "binding": "ASSETS"
+  }
+}

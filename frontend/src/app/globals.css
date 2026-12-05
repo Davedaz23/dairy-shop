@@ -1,0 +1,39 @@
+@import "tailwindcss";
+
+@theme {
+  --color-leaf: #2f7d46;
+  --color-cream: #fbf8ef;
+  --color-butter: #f2c14e;
+  --color-ink: #262b27;
+}
+
+html { -webkit-tap-highlight-color: transparent; }
+body { background: var(--color-cream); color: var(--color-ink); }
+
+@keyframes fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes sheet-up {
+  from { opacity: 0.6; transform: translateY(24px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes fade-up {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-8px); }
+}
+
+.animate-fade-in { animation: fade-in 0.2s ease-out both; }
+.animate-sheet-up { animation: sheet-up 0.28s cubic-bezier(0.16, 1, 0.3, 1) both; }
+.animate-fade-up { animation: fade-up 0.5s ease-out both; }
+.animate-float { animation: float 6s ease-in-out infinite; }
+
+.no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+.no-scrollbar::-webkit-scrollbar { display: none; }
