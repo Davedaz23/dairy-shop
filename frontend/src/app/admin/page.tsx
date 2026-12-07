@@ -2,6 +2,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Milk } from "lucide-react";
+import Script from "next/script";
 import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
@@ -23,6 +24,7 @@ import {
   adminApi,
   refreshAdminToken,
   setAdminAccessToken,
+  setTelegramInitData,
   type StaffProfile,
 } from "@/lib/adminClient";
 import { api } from "@/lib/api";
@@ -54,14 +56,38 @@ type Section =
 export default function Admin() {
   const client = useQueryClient();
   const [section, setSection] = useState<Section | null>(null);
+  const [tgReady, setTgReady] = useState(false);
 
   const staff = useQuery({
     queryKey: ["staff"],
     queryFn: loadStaff,
+    enabled: tgReady,
     retry: false,
     staleTime: Infinity,
     refetchOnReconnect: false,
   });
+
+  const onTelegram = () => {
+    const app = window.Telegram?.WebApp ?? null;
+    app?.ready();
+    app?.expand();
+    setTelegramInitData(app?.initData || null);
+    setTgReady(true);
+  };
+
+  const telegramScript = (
+    <Script
+      src="https://telegram.org/js/telegram-web-app.js"
+      onReady={onTelegram}
+      onError={() => setTgReady(true)}
+    />
+  );
+
+  useEffect(() => {
+    // The script may already be loaded when navigating from the shop page.
+    if (window.Telegram?.WebApp) onTelegram();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const form = useForm<z.infer<typeof schema>>({
     resolver: zodResolver(schema),
@@ -118,99 +144,111 @@ export default function Admin() {
 
   if (staff.isPending) {
     return (
-      <main className="mx-auto max-w-md p-6">
-        <p role="status" className="text-sm">Loading. The server can take a minute to wake up.</p>
-      </main>
+      <>
+        {telegramScript}
+        <main className="mx-auto max-w-md p-6">
+          <p role="status" className="text-sm">Loading. The server can take a minute to wake up.</p>
+        </main>
+      </>
     );
   }
 
   if (staff.isError) {
     return (
-      <main className="mx-auto flex max-w-md flex-col gap-3 p-6">
-        <p role="alert" className="text-sm text-red-700">{staff.error.message}</p>
-        <Button onClick={() => staff.refetch()}>Try again</Button>
-      </main>
+      <>
+        {telegramScript}
+        <main className="mx-auto flex max-w-md flex-col gap-3 p-6">
+          <p role="alert" className="text-sm text-red-700">{staff.error.message}</p>
+          <Button onClick={() => staff.refetch()}>Try again</Button>
+        </main>
+      </>
     );
   }
 
   if (!staff.data) {
     return (
-      <main className="mx-auto flex max-w-sm flex-col gap-4 p-6">
-        <h1 className="flex items-center gap-2 text-xl font-semibold">
-          <Milk className="text-leaf" aria-hidden />
-          Dairy Shop Staff
-        </h1>
-        <Card>
-          <form className="flex flex-col gap-3" onSubmit={form.handleSubmit((v) => login.mutate(v))}>
-            <label className="flex flex-col gap-1 text-sm">
-              Username
-              <Input autoComplete="username" {...form.register("username")} />
-            </label>
-            {errors.username && <p role="alert" className="text-sm text-red-700">{errors.username.message}</p>}
-            <label className="flex flex-col gap-1 text-sm">
-              Password
-              <Input type="password" autoComplete="current-password" {...form.register("password")} />
-            </label>
-            {errors.password && <p role="alert" className="text-sm text-red-700">{errors.password.message}</p>}
-            {login.isError && <p role="alert" className="text-sm text-red-700">{login.error.message}</p>}
-            <Button type="submit" disabled={login.isPending}>
-              {login.isPending ? "Signing in…" : "Sign in"}
-            </Button>
-          </form>
-        </Card>
-      </main>
+      <>
+        {telegramScript}
+        <main className="mx-auto flex max-w-sm flex-col gap-4 p-6">
+          <h1 className="flex items-center gap-2 text-xl font-semibold">
+            <Milk className="text-leaf" aria-hidden />
+            Dairy Shop Staff
+          </h1>
+          <Card>
+            <form className="flex flex-col gap-3" onSubmit={form.handleSubmit((v) => login.mutate(v))}>
+              <label className="flex flex-col gap-1 text-sm">
+                Username
+                <Input autoComplete="username" {...form.register("username")} />
+              </label>
+              {errors.username && <p role="alert" className="text-sm text-red-700">{errors.username.message}</p>}
+              <label className="flex flex-col gap-1 text-sm">
+                Password
+                <Input type="password" autoComplete="current-password" {...form.register("password")} />
+              </label>
+              {errors.password && <p role="alert" className="text-sm text-red-700">{errors.password.message}</p>}
+              {login.isError && <p role="alert" className="text-sm text-red-700">{login.error.message}</p>}
+              <Button type="submit" disabled={login.isPending}>
+                {login.isPending ? "Signing in…" : "Sign in"}
+              </Button>
+            </form>
+          </Card>
+        </main>
+      </>
     );
   }
 
   return (
-    <main className="mx-auto flex max-w-6xl flex-col gap-4 p-4 md:p-6">
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-black/10 pb-3">
-        <div>
-          <h1 className="flex items-center gap-2 text-lg font-bold">
-            <Milk className="text-leaf" aria-hidden />
-            Dairy Shop Management
-          </h1>
-          <p className="text-xs text-ink/65">
-            {staff.data.fullName} ({staff.data.role})
-          </p>
-        </div>
-        <Button variant="outline" className="h-9 px-3 text-xs" disabled={logout.isPending} onClick={() => logout.mutate()}>
-          Sign out
-        </Button>
-      </header>
+    <>
+      {telegramScript}
+      <main className="mx-auto flex max-w-6xl flex-col gap-4 p-4 md:p-6">
+        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-black/10 pb-3">
+          <div>
+            <h1 className="flex items-center gap-2 text-lg font-bold">
+              <Milk className="text-leaf" aria-hidden />
+              Dairy Shop Management
+            </h1>
+            <p className="text-xs text-ink/65">
+              {staff.data.fullName} ({staff.data.role})
+            </p>
+          </div>
+          <Button variant="outline" className="h-9 px-3 text-xs" disabled={logout.isPending} onClick={() => logout.mutate()}>
+            Sign out
+          </Button>
+        </header>
 
-      <nav className="flex gap-1.5 overflow-x-auto pb-1">
-        {visibleNav.map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            onClick={() => setSection(item.id)}
-            className={`shrink-0 rounded-lg px-3 py-2 text-xs font-medium transition ${
-              activeSection === item.id ? "bg-leaf text-white" : "border border-black/12 bg-white text-ink hover:bg-black/5"
-            }`}
-          >
-            {item.label}
-          </button>
-        ))}
-      </nav>
+        <nav className="flex gap-1.5 overflow-x-auto pb-1">
+          {visibleNav.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => setSection(item.id)}
+              className={`shrink-0 rounded-lg px-3 py-2 text-xs font-medium transition ${
+                activeSection === item.id ? "bg-leaf text-white" : "border border-black/12 bg-white text-ink hover:bg-black/5"
+              }`}
+            >
+              {item.label}
+            </button>
+          ))}
+        </nav>
 
-      <section>
-        {activeSection === "overview" && <OverviewPanel />}
-        {activeSection === "orders" && <OrdersPanel />}
-        {activeSection === "walkin" && <WalkInPanel />}
-        {activeSection === "deliveries" && <DeliveriesPanel canManage={has("deliveries.manage", "orders.manage")} />}
-        {activeSection === "payments" && <PaymentsPanel canVerify={has("payments.verify")} />}
-        {activeSection === "catalog" && <CatalogPanel />}
-        {activeSection === "inventory" && <InventoryPanel />}
-        {activeSection === "apartments" && <ApartmentsPanel />}
-        {activeSection === "customers" && <CustomersPanel />}
-        {activeSection === "reports" && (
-          <ReportsExpensesPanel canViewReports={has("reports.view")} canManageExpenses={has("expenses.manage")} />
-        )}
-        {activeSection === "settings" && (
-          <SettingsStaffPanel canManageSettings={has("settings.manage")} canManageUsers={has("users.manage")} />
-        )}
-      </section>
-    </main>
+        <section>
+          {activeSection === "overview" && <OverviewPanel />}
+          {activeSection === "orders" && <OrdersPanel />}
+          {activeSection === "walkin" && <WalkInPanel />}
+          {activeSection === "deliveries" && <DeliveriesPanel canManage={has("deliveries.manage", "orders.manage")} />}
+          {activeSection === "payments" && <PaymentsPanel canVerify={has("payments.verify")} />}
+          {activeSection === "catalog" && <CatalogPanel />}
+          {activeSection === "inventory" && <InventoryPanel />}
+          {activeSection === "apartments" && <ApartmentsPanel />}
+          {activeSection === "customers" && <CustomersPanel />}
+          {activeSection === "reports" && (
+            <ReportsExpensesPanel canViewReports={has("reports.view")} canManageExpenses={has("expenses.manage")} />
+          )}
+          {activeSection === "settings" && (
+            <SettingsStaffPanel canManageSettings={has("settings.manage")} canManageUsers={has("users.manage")} />
+          )}
+        </section>
+      </main>
+    </>
   );
 }

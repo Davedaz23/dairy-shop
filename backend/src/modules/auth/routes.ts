@@ -4,6 +4,7 @@ import { z } from "zod";
 import { env } from "../../config/env.js";
 import { db } from "../../database/db.js";
 import { requireCustomer, requireStaff } from "../../middleware/auth.js";
+import { recordAudit } from "../../utils/audit.js";
 import { HttpError, ok } from "../../utils/http.js";
 import { clientIp } from "../../utils/ip.js";
 import * as session from "./adminSession.js";
@@ -63,6 +64,37 @@ authRouter.post("/admin/login", loginLimit, async (req, res) => {
   checkOrigin(req);
   const body = z.strictObject({ username: z.string().min(1).max(64), password: z.string().min(1).max(72) }).parse(req.body);
   sendSession(res, await session.login(body.username, body.password, clientIp(req)));
+});
+
+/** Sign staff in with the Telegram Mini App initData linked to their staff account. */
+authRouter.post("/admin/telegram", async (req, res) => {
+  const { initData } = z.strictObject({ initData: z.string().min(1).max(4096) }).parse(req.body);
+  const tg = validateInitData(initData, env.TELEGRAM_BOT_TOKEN);
+  if (!tg) throw new HttpError(401, "BAD_INIT_DATA", "Please reopen the admin panel from Telegram");
+
+  const user = await db.adminUser.findUnique({ where: { telegramId: BigInt(tg.id) } });
+  if (!user || !user.isActive) {
+    await recordAudit(db, {
+      action: "LOGIN_FAILED",
+      entity: "AdminUser",
+      entityId: user?.id,
+      details: { method: "telegram" },
+      ip: clientIp(req),
+    });
+    throw new HttpError(403, "FORBIDDEN", "This Telegram account is not linked to a staff account");
+  }
+
+  await db.adminUser.update({ where: { id: user.id }, data: { failedAttempts: 0, lockedUntil: null } });
+  await recordAudit(db, {
+    actorId: user.id,
+    action: "LOGIN_SUCCESS",
+    entity: "AdminUser",
+    entityId: user.id,
+    details: { method: "telegram" },
+    ip: clientIp(req),
+  });
+
+  res.json(ok({ accessToken: signAccess({ sub: user.id, kind: "staff" }, "1h") }));
 });
 
 authRouter.post("/admin/refresh", async (req, res) => {

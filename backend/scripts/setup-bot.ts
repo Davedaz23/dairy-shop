@@ -25,6 +25,7 @@ await call("setMyCommands", {
     { command: "shop", description: "Open Dairy Shop" },
     { command: "orders", description: "My Orders" },
     { command: "contact", description: "Contact Shop" },
+    { command: "admin", description: "Admin Panel" },
     { command: "help", description: "Help" },
   ],
 });

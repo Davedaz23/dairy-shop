@@ -25,7 +25,18 @@ const shopUrl = () => new URL("/shop/", env.FRONTEND_URL).toString();
 
 async function buildReply(command: string, telegramChatId: number) {
   const settings = await getShopSettings();
-  const open = { inline_keyboard: [[{ text: "Open Dairy Shop", web_app: { url: shopUrl() } }]] };
+  const admin = await db.adminUser.findUnique({
+    where: { telegramId: BigInt(telegramChatId) },
+    select: { isActive: true },
+  });
+  const isAdmin = !!admin?.isActive;
+  const buttons: Array<Array<{ text: string; web_app: { url: string } }>> = [
+    [{ text: "Open Dairy Shop", web_app: { url: shopUrl() } }],
+  ];
+  if (isAdmin) {
+    buttons.push([{ text: "Admin Panel", web_app: { url: new URL("/admin/", env.FRONTEND_URL).toString() } }]);
+  }
+  const open = { inline_keyboard: buttons };
 
   switch (command) {
     case "/start":
@@ -63,11 +74,27 @@ async function buildReply(command: string, telegramChatId: number) {
       if (settings.workingHours) parts.push(`Hours: ${settings.workingHours}`);
       return { text: parts.join("\n"), reply_markup: open };
     }
-    default:
+    case "/admin":
+      if (!isAdmin) {
+        return {
+          text: `This Telegram account is not linked to a staff account.\n\nYour Telegram ID: ${telegramChatId}\n\nAsk an owner to link it.`,
+          reply_markup: open,
+        };
+      }
+      return { text: "Tap below to open the admin panel.", reply_markup: open };
+    default: {
+      const commands = [
+        "/shop - Open Dairy Shop",
+        "/orders - My Orders",
+        "/contact - Contact Shop",
+        "/help - Show Help",
+      ];
+      if (isAdmin) commands.splice(3, 0, "/admin - Admin Panel");
       return {
-        text: `${settings.shopName} commands:\n/shop - Open Dairy Shop\n/orders - My Orders\n/contact - Contact Shop\n/help - Show Help`,
+        text: `${settings.shopName} commands:\n${commands.join("\n")}`,
         reply_markup: open,
       };
+    }
   }
 }
 

@@ -3,10 +3,12 @@
   "main": "./worker.js",
   "compatibility_date": "2026-12-05",
   "vars": {
-    "API_ORIGIN": "https://REPLACE-WITH-YOUR-BACKEND.onrender.com"
+    "API_ORIGIN": "https://dairy-shop-0idb.onrender.com"
   },
   "assets": {
     "directory": "./out",
-    "binding": "ASSETS"
+    "binding": "ASSETS",
+    "run_worker_first": ["/api", "/api/*"],
+    "not_found_handling": "404-page"
   }
 }

@@ -1,0 +1,174 @@
+DAIRY SHOP - STEP-BY-STEP DEPLOYMENT GUIDE
+===========================================
+
+Stack: Next.js static frontend (Cloudflare Pages) + Express API (Render) + PostgreSQL (Neon).
+Checked for free-tier hosting. Re-check limits before deploying (Render free web sleeps after 15 min;
+Neon free: 1 GB storage / 100 compute-hours; Cloudflare Pages/Workers free quotas apply).
+Do NOT use Render free PostgreSQL (it expires after 30 days).
+
+PREREQUISITES
+-------------
+- GitHub account
+- Node.js 22+ and PostgreSQL client tools (for local seed/backup)
+- Free accounts: Render (https://render.com), Neon (https://neon.tech), Cloudflare (https://dash.cloudflare.com)
+- Telegram bot token from @BotFather
+- openssl available to generate secrets (or any secure random hex generator)
+
+------------------------------------------------------------
+STEP 1. PUSH CODE TO GITHUB
+------------------------------------------------------------
+1. Create a new GitHub repository.
+2. Push this project folder to the repository.
+3. Confirm no .env file is committed (backend/.env is ignored by .gitignore).
+
+------------------------------------------------------------
+STEP 2. CREATE THE TELEGRAM BOT
+------------------------------------------------------------
+1. Open Telegram and message @BotFather.
+2. Send /newbot and follow the prompts.
+3. Save the bot token securely. You will use it as TELEGRAM_BOT_TOKEN.
+4. After frontend deploy (Step 5), set the Mini App / web app URL to:
+   https://<your-project>.pages.dev/shop/
+
+------------------------------------------------------------
+STEP 3. CREATE THE DATABASE (NEON)
+------------------------------------------------------------
+1. Sign in to Neon and create a new project.
+2. Choose a region close to your Render region (e.g., Frankfurt).
+3. Copy TWO connection strings (both must end with ?sslmode=require):
+   - POOLED connection string (hostname contains "-pooler")  -> DATABASE_URL
+   - DIRECT connection string                               -> DIRECT_URL
+4. Keep these secrets safe; they contain credentials.
+
+------------------------------------------------------------
+STEP 4. DEPLOY THE API (RENDER)
+------------------------------------------------------------
+1. In Render: New + -> Web Service -> connect your GitHub repository.
+2. Configure the service:
+   - Name: dairy-shop-api (or any name)
+   - Root directory: backend
+   - Runtime: Node
+   - Plan: Free
+   - Region: Frankfurt (or nearest)
+   - Build command:
+       npm ci --include=dev && npm run build && npm run db:deploy && npm run db:seed
+   - Start command:
+       npm start
+   - Health check path:
+       /api/v1/health
+
+3. Add environment variables (Render Dashboard -> Environment):
+   NODE_ENV                = production
+   DATABASE_URL            = (Neon pooled connection string)
+   DIRECT_URL              = (Neon direct connection string)
+   TELEGRAM_BOT_TOKEN      = (token from BotFather)
+   TELEGRAM_WEBHOOK_SECRET = (generate: openssl rand -hex 32)
+   SEED_ADMIN_USERNAME     = admin   (or your preferred admin username)
+   SEED_ADMIN_PASSWORD     = (strong password, 12-72 characters)
+   JWT_ACCESS_SECRET       = (generate: openssl rand -hex 32)
+   PROXY_SECRET            = (generate: openssl rand -hex 32; MUST match Cloudflare)
+   FRONTEND_URL            = https://<your-project>.pages.dev   (no trailing slash)
+   ALLOWED_ORIGINS         = https://<your-project>.pages.dev   (no trailing slash)
+
+   Notes:
+   - Do NOT set PORT (Render provides it automatically).
+   - If SEED_ADMIN_PASSWORD is missing, deploy still succeeds but NO owner account is created.
+   - The build runs migrations and seed automatically.
+
+4. Click Deploy.
+5. Verify the API is up:
+   Open: https://<your-render-service>.onrender.com/api/v1/health
+   Expected: JSON/response indicating ok.
+
+------------------------------------------------------------
+STEP 5. DEPLOY THE FRONTEND (CLOUDFLARE PAGES)
+------------------------------------------------------------
+1. In Cloudflare: Workers & Pages -> Create -> Pages -> Connect to Git.
+2. Select the same GitHub repository.
+3. Configure the build:
+   - Project name: your choice (this becomes <project>.pages.dev)
+   - Root directory: frontend
+   - Build command: npm run build
+   - Build output directory: out
+
+4. Add environment variables:
+   API_ORIGIN   = https://<your-render-service>.onrender.com
+   PROXY_SECRET = (same value as PROXY_SECRET on Render)
+
+5. Deploy.
+6. How it works: frontend/functions/api/[[path]].ts proxies /api/* requests to Render,
+   so the admin cookie remains first-party on the Pages domain.
+
+7. If your actual Pages URL differs from what you set in Render:
+   - Update FRONTEND_URL and ALLOWED_ORIGINS on Render to the real Pages URL.
+   - Redeploy the Render service.
+
+------------------------------------------------------------
+STEP 6. CONNECT THE TELEGRAM BOT WEBHOOK
+------------------------------------------------------------
+Option A (recommended if you already set SEED_ADMIN_* on Render): the Render build
+already ran db:seed and created the owner. You only need to set up the bot webhook.
+
+Option B (run from your local machine):
+1. Create backend/.env with at least:
+     DATABASE_URL=<Neon pooled connection string>
+     DIRECT_URL=<Neon direct connection string>
+     TELEGRAM_BOT_TOKEN=<bot token>
+     TELEGRAM_WEBHOOK_SECRET=<same secret as Render>
+     FRONTEND_URL=https://<your-project>.pages.dev
+     API_PUBLIC_URL=https://<your-project>.pages.dev/api
+     SEED_ADMIN_USERNAME=admin
+     SEED_ADMIN_PASSWORD=<your password>
+
+2. Run:
+     cd backend
+     npm install
+     npm run db:seed      # safe to re-run; does NOT reset an existing owner's password
+     npm run bot:setup    # registers Telegram webhook/menu button
+
+3. After the first successful deploy, you may remove SEED_ADMIN_PASSWORD from Render.
+   (Removing it only skips owner upsert; roles, units, and payment methods still seed.)
+
+------------------------------------------------------------
+STEP 7. VERIFY THE DEPLOYMENT
+------------------------------------------------------------
+1. API health:
+   https://<your-project>.pages.dev/api/v1/health  -> returns ok
+
+2. Admin dashboard:
+   https://<your-project>.pages.dev/admin/
+   Sign in with the seeded owner username/password.
+
+3. Telegram Mini App:
+   Open your bot in Telegram and send /start.
+   The shop should open and greet you by name.
+
+4. If Render was sleeping, the first request may take ~1 minute to wake.
+
+------------------------------------------------------------
+STEP 8. BACKUPS (ONGOING)
+------------------------------------------------------------
+Run at least weekly. Use pg_dump matching your Neon PostgreSQL major version.
+
+Backup:
+  pg_dump "<DIRECT_URL>" -Fc -f dairy-YYYY-MM-DD.dump
+
+Restore (into an EMPTY database):
+  pg_restore -d "<connection string>" dairy-YYYY-MM-DD.dump
+
+Important:
+- Store backups off your computer (they contain customer data).
+- Do NOT rely on Neon restore history as your only backup.
+
+------------------------------------------------------------
+TROUBLESHOOTING NOTES
+------------------------------------------------------------
+- 401/403 from admin in browser: confirm PROXY_SECRET matches on Render and Cloudflare,
+  and that FRONTEND_URL/ALLOWED_ORIGINS match the exact Pages origin (no trailing slash).
+- Telegram bot not opening shop: confirm bot:setup ran with correct API_PUBLIC_URL/FRONTEND_URL
+  and TELEGRAM_WEBHOOK_SECRET matches Render.
+- DB connection errors: confirm Neon strings include ?sslmode=require and DATABASE_URL uses
+  the pooled (-pooler) host while DIRECT_URL uses the direct host.
+- Build fails on seed: ensure SEED_ADMIN_PASSWORD is 12-72 chars (or omit it intentionally,
+  then create owner manually via a secure process).
+- Render free tier sleeps: first request after idle may be slow; this is expected.

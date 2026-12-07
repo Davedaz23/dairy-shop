@@ -22,12 +22,12 @@ Create a project in a region near your Render region (for Ethiopia, Frankfurt is
 ## 4. Render
 New → Web Service → your repository.
 - Root directory: `backend`
-- Build: `npm ci --include=dev && npm run build && npm run db:deploy`
+- Build: `npm ci --include=dev && npm run build && npm run db:deploy && npm run db:seed`
 - Start: `npm start`
 - Plan: Free. Health check path: `/api/v1/health`
 
-Environment: `NODE_ENV=production`, `DATABASE_URL` (pooled), `DIRECT_URL` (direct), `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, `JWT_ACCESS_SECRET`, `PROXY_SECRET`, `FRONTEND_URL`, `ALLOWED_ORIGINS` (both your Pages address, no trailing slash). Do not set `PORT`.
-Generate each secret with `openssl rand -hex 32`.
+Environment: `NODE_ENV=production`, `DATABASE_URL` (pooled), `DIRECT_URL` (direct), `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, `SEED_ADMIN_USERNAME`, `SEED_ADMIN_PASSWORD`, `JWT_ACCESS_SECRET`, `PROXY_SECRET`, `FRONTEND_URL`, `ALLOWED_ORIGINS` (both your Pages address, no trailing slash). Do not set `PORT`.
+Generate each secret with `openssl rand -hex 32`. `SEED_ADMIN_USERNAME` defaults to `admin`; `SEED_ADMIN_PASSWORD` must be 12–72 characters. If the password is missing, the deploy still succeeds but no owner account is created.
 
 ## 5. Cloudflare Pages
 Workers & Pages → Create → Pages → connect the repository.
@@ -38,14 +38,16 @@ Workers & Pages → Create → Pages → connect the repository.
 
 Static export writes a page for each route, so no SPA fallback rule is needed. If the Pages address differs from what you put in Render, update Render and redeploy.
 
-## 6. Create data and connect the bot (from your computer)
-In `backend/.env` put the Neon strings, bot token, webhook secret, `FRONTEND_URL`, `API_PUBLIC_URL`, and the two `SEED_ADMIN_*` values. Then:
+## 6. Create data and connect the bot
+The Render build runs `db:seed`, so setting `SEED_ADMIN_USERNAME` and `SEED_ADMIN_PASSWORD` in Render before the first deploy creates the owner. The seed is safe to re-run and does not reset an existing owner's password.
+
+To seed from your computer instead, put the Neon strings, bot token, webhook secret, `FRONTEND_URL`, `API_PUBLIC_URL`, and the two `SEED_ADMIN_*` values in `backend/.env`. Then:
 
     npm install
     npm run db:seed
     npm run bot:setup
 
-Remove `SEED_ADMIN_PASSWORD` afterwards.
+Remove `SEED_ADMIN_PASSWORD` from Render after the first successful deploy if you no longer want it stored there. Removing it only skips the owner upsert; roles, units, and payment methods still seed.
 
 ## 7. Check
 `https://<project>.pages.dev/api/v1/health` returns ok; `/admin/` signs in; `/start` in the bot opens the shop and greets you by name.

@@ -20,11 +20,6 @@ type WebApp = {
   expand(): void;
   requestContact?(callback: (shared: boolean) => void): void;
 };
-declare global {
-  interface Window {
-    Telegram?: { WebApp: WebApp };
-  }
-}
 
 type Session = { accessToken: string; customer: { firstName: string; phone: string | null } };
 type Tab = "shop" | "cart" | "orders" | "info";

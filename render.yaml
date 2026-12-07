@@ -5,7 +5,7 @@ services:
     plan: free
     region: frankfurt
     rootDir: backend
-    buildCommand: npm ci --include=dev && npm run build && npm run db:deploy
+    buildCommand: npm ci --include=dev && npm run build && npm run db:deploy && npm run db:seed
     startCommand: npm start
     healthCheckPath: /api/v1/health
     envVars:
@@ -18,6 +18,10 @@ services:
       - key: TELEGRAM_BOT_TOKEN
         sync: false
       - key: TELEGRAM_WEBHOOK_SECRET
+        sync: false
+      - key: SEED_ADMIN_USERNAME
+        sync: false
+      - key: SEED_ADMIN_PASSWORD
         sync: false
       - key: JWT_ACCESS_SECRET
         generateValue: true

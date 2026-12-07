@@ -101,6 +101,30 @@ describe("Administrator authentication", () => {
   });
 });
 
+describe("Telegram administrator authentication", () => {
+  const loginWithTelegram = (id: number) =>
+    request(app).post("/api/v1/auth/admin/telegram").send({ initData: initData(undefined, id) });
+
+  it("signs in a linked, active staff account", async () => {
+    const owner = await db.adminUser.findUniqueOrThrow({ where: { username: "owner" } });
+    await db.adminUser.update({ where: { id: owner.id }, data: { telegramId: 42 } });
+    const res = await loginWithTelegram(42);
+    expect(res.status).toBe(200);
+    const me = await request(app).get("/api/v1/auth/admin/me").auth(res.body.data.accessToken, { type: "bearer" });
+    expect(me.body.data.username).toBe("owner");
+  });
+
+  it("rejects an unlinked Telegram account", async () => {
+    expect((await loginWithTelegram(99)).status).toBe(403);
+  });
+
+  it("rejects an inactive linked account", async () => {
+    const owner = await db.adminUser.findUniqueOrThrow({ where: { username: "owner" } });
+    await db.adminUser.update({ where: { id: owner.id }, data: { telegramId: 42, isActive: false } });
+    expect((await loginWithTelegram(42)).status).toBe(403);
+  });
+});
+
 describe("Telegram webhook", () => {
   const send = (secret: string) => request(app).post("/api/v1/telegram/webhook")
     .set("x-telegram-bot-api-secret-token", secret)
@@ -112,6 +136,17 @@ describe("Telegram webhook", () => {
     await send(process.env.TELEGRAM_WEBHOOK_SECRET!);
     await send(process.env.TELEGRAM_WEBHOOK_SECRET!);
     expect(spy).toHaveBeenCalledTimes(1);
+    spy.mockRestore();
+  });
+  it("shows linked staff an admin panel button", async () => {
+    const owner = await db.adminUser.findUniqueOrThrow({ where: { username: "owner" } });
+    await db.adminUser.update({ where: { id: owner.id }, data: { telegramId: 42 } });
+    const spy = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("{}"));
+    await send(process.env.TELEGRAM_WEBHOOK_SECRET!);
+    const body = JSON.parse(String((spy.mock.calls[0]![1] as RequestInit).body)) as {
+      reply_markup: { inline_keyboard: Array<Array<{ text: string }>> };
+    };
+    expect(body.reply_markup.inline_keyboard.flat().some((b) => b.text === "Admin Panel")).toBe(true);
     spy.mockRestore();
   });
 });
