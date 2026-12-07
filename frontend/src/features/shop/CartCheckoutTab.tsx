@@ -45,6 +45,7 @@ export function CartCheckoutTab({
 }) {
   const t = dictionaries[language];
   const [fulfillment, setFulfillment] = useState<"PICKUP" | "DELIVERY">("DELIVERY");
+  const [qtyDrafts, setQtyDrafts] = useState<Record<string, string>>({});
   const [selectedAddressId, setSelectedAddressId] = useState<string>("NEW");
   const [buildingId, setBuildingId] = useState<string>("");
   const [blockId, setBlockId] = useState<string>("");
@@ -241,28 +242,43 @@ export function CartCheckoutTab({
                   onClick={() => {
                     const minQ = Number(item.minOrderQuantity);
                     const step = minQ > 0 && minQ < 1 ? minQ : 1;
+                    setQtyDrafts((prev) => { const n = { ...prev }; delete n[item.productId]; return n; });
                     onSetQty(item.productId, item.quantity <= minQ ? 0 : Math.round(Math.max(0, item.quantity - step) * 1000) / 1000);
                   }}
                 >
                   <Minus className="size-3.5" />
                 </button>
                 <input
-                  type="number"
+                  type="text"
                   inputMode="decimal"
-                  min={0}
-                  max={Number(item.stockQuantity)}
-                  step={Number(item.minOrderQuantity) > 0 && Number(item.minOrderQuantity) < 1 ? Number(item.minOrderQuantity) : 1}
-                  value={item.quantity}
+                  value={qtyDrafts[item.productId] ?? formatQty(item.quantity)}
                   aria-label={t.qty}
-                  className="w-14 bg-transparent text-center text-xs font-semibold outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+                  className="w-14 bg-transparent text-center text-xs font-semibold outline-none"
                   onChange={(e) => {
-                    const raw = e.target.value;
-                    if (raw === "") { onSetQty(item.productId, 0); return; }
+                    const raw = e.target.value.replace(",", ".");
+                    if (!/^\d*\.?\d*$/.test(raw)) return;
+                    setQtyDrafts((prev) => ({ ...prev, [item.productId]: raw }));
+                    if (raw === "" || raw === "." || raw.endsWith(".")) return;
                     const v = Number(raw);
-                    if (!Number.isFinite(v)) return;
-                    if (v <= 0) { onSetQty(item.productId, 0); return; }
-                    onSetQty(item.productId, Math.round(Math.min(Number(item.stockQuantity), v) * 1000) / 1000);
+                    if (!Number.isFinite(v) || v <= 0) return;
+                    const max = Number(item.stockQuantity);
+                    onSetQty(item.productId, Math.round(Math.min(max, v) * 1000) / 1000);
                   }}
+                  onBlur={() => {
+                    const raw = (qtyDrafts[item.productId] ?? String(item.quantity)).trim();
+                    const v = Number(raw);
+                    const minQ = Number(item.minOrderQuantity);
+                    const max = Number(item.stockQuantity);
+                    if (!raw || !Number.isFinite(v) || v <= 0) {
+                      setQtyDrafts((prev) => { const n = { ...prev }; delete n[item.productId]; return n; });
+                      onSetQty(item.productId, minQ > 0 ? minQ : 1);
+                      return;
+                    }
+                    const clamped = Math.round(Math.min(max, Math.max(minQ > 0 ? minQ : 0.001, v)) * 1000) / 1000;
+                    setQtyDrafts((prev) => { const n = { ...prev }; delete n[item.productId]; return n; });
+                    onSetQty(item.productId, clamped);
+                  }}
+                  onFocus={(e) => e.target.select()}
                 />
                 <button
                   type="button"
@@ -272,6 +288,7 @@ export function CartCheckoutTab({
                   onClick={() => {
                     const minQ = Number(item.minOrderQuantity);
                     const step = minQ > 0 && minQ < 1 ? minQ : 1;
+                    setQtyDrafts((prev) => { const n = { ...prev }; delete n[item.productId]; return n; });
                     onSetQty(item.productId, Math.round(Math.min(Number(item.stockQuantity), item.quantity + step) * 1000) / 1000);
                   }}
                 >
@@ -283,7 +300,7 @@ export function CartCheckoutTab({
                 type="button"
                 aria-label="Remove"
                 className="text-red-700/75 hover:text-red-700"
-                onClick={() => onSetQty(item.productId, 0)}
+                onClick={() => { setQtyDrafts((prev) => { const n = { ...prev }; delete n[item.productId]; return n; }); onSetQty(item.productId, 0); }}
               >
                 <Trash2 className="size-4" />
               </button>
