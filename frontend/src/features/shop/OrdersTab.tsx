@@ -1,5 +1,6 @@
 "use client";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import Swal from "sweetalert2";
 import { RotateCcw, XCircle } from "lucide-react";
 import { useState } from "react";
 import { Badge } from "@/components/ui/badge";
@@ -157,7 +158,10 @@ export function OrdersTab({
                   variant="outline"
                   className="h-9 border-red-300 text-xs text-red-700"
                   disabled={cancelOrder.isPending}
-                  onClick={() => { if (window.confirm(t.confirmCancelOrder)) cancelOrder.mutate(o.id); }}
+                  onClick={async () => {
+                    const r = await Swal.fire({ text: t.confirmCancelOrder, icon: "warning", showCancelButton: true, confirmButtonText: t.cancelOrder, cancelButtonText: t.cancel, confirmButtonColor: "#b42318" });
+                    if (r.isConfirmed) cancelOrder.mutate(o.id);
+                  }}
                 >
                   <XCircle className="size-3.5" aria-hidden />
                   {cancelOrder.isPending ? t.cancelling : t.cancelOrder}

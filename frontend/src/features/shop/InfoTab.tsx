@@ -1,5 +1,6 @@
 "use client";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import Swal from "sweetalert2";
 import { MapPin, Phone, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -171,7 +172,10 @@ export function InfoTab({
                 aria-label={t.deleteAddress}
                 className="text-red-700/80 hover:text-red-700"
                 disabled={removeAddress.isPending}
-                onClick={() => { if (window.confirm(t.confirmDeleteAddress)) removeAddress.mutate(a.id); }}
+                onClick={async () => {
+                  const r = await Swal.fire({ text: t.confirmDeleteAddress, icon: "warning", showCancelButton: true, confirmButtonText: t.deleteAddress, cancelButtonText: t.cancel, confirmButtonColor: "#2f6b4f" });
+                  if (r.isConfirmed) removeAddress.mutate(a.id);
+                }}
               >
                 <Trash2 className="size-4" />
               </button>

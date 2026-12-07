@@ -1,5 +1,6 @@
 "use client";
 import { useMutation, useQuery } from "@tanstack/react-query";
+import Swal from "sweetalert2";
 import { CheckCircle2, Minus, Plus, ShoppingBag, Store, Trash2, Truck } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -533,9 +534,9 @@ export function CartCheckoutTab({
           type="button"
           className="mt-2 w-full"
           disabled={createOrder.isPending || !deliveryReady || hasIssues || !paymentMethodId}
-          onClick={() => {
-            if (!window.confirm(t.confirmOrderPrompt)) return;
-            createOrder.mutate();
+          onClick={async () => {
+            const r = await Swal.fire({ text: t.confirmOrderPrompt, icon: "question", showCancelButton: true, confirmButtonText: t.confirmOrder, cancelButtonText: t.cancel, confirmButtonColor: "#2f6b4f" });
+            if (r.isConfirmed) createOrder.mutate();
           }}
         >
           {createOrder.isPending ? t.placingOrder : t.confirmOrder}
