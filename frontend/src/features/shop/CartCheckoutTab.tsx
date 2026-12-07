@@ -267,14 +267,13 @@ export function CartCheckoutTab({
                   onBlur={() => {
                     const raw = (qtyDrafts[item.productId] ?? String(item.quantity)).trim();
                     const v = Number(raw);
-                    const minQ = Number(item.minOrderQuantity);
                     const max = Number(item.stockQuantity);
                     if (!raw || !Number.isFinite(v) || v <= 0) {
                       setQtyDrafts((prev) => { const n = { ...prev }; delete n[item.productId]; return n; });
-                      onSetQty(item.productId, minQ > 0 ? minQ : 1);
+                      onSetQty(item.productId, 0);
                       return;
                     }
-                    const clamped = Math.round(Math.min(max, Math.max(minQ > 0 ? minQ : 0.001, v)) * 1000) / 1000;
+                    const clamped = Math.round(Math.min(max, Math.max(0.001, v)) * 1000) / 1000;
                     setQtyDrafts((prev) => { const n = { ...prev }; delete n[item.productId]; return n; });
                     onSetQty(item.productId, clamped);
                   }}
