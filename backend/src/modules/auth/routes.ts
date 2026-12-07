@@ -44,14 +44,21 @@ authRouter.post("/telegram", async (req, res) => {
   const tg = validateInitData(initData, env.TELEGRAM_BOT_TOKEN);
   if (!tg) throw new HttpError(401, "BAD_INIT_DATA", "Please reopen the shop from Telegram");
   const profile = { firstName: tg.first_name, lastName: tg.last_name ?? null, username: tg.username ?? null };
-  const customer = await db.customer.upsert({
-    where: { telegramId: BigInt(tg.id) },
-    update: profile,
-    create: { ...profile, telegramId: BigInt(tg.id) },
-  });
+  const [customer, staff] = await Promise.all([
+    db.customer.upsert({
+      where: { telegramId: BigInt(tg.id) },
+      update: profile,
+      create: { ...profile, telegramId: BigInt(tg.id) },
+    }),
+    db.adminUser.findUnique({
+      where: { telegramId: BigInt(tg.id) },
+      select: { isActive: true, role: { select: { name: true } } },
+    }),
+  ]);
   res.json(ok({
     accessToken: signAccess({ sub: customer.id, kind: "customer" }, "1h"),
     customer: { firstName: customer.firstName, phone: customer.phone },
+    staff: staff?.isActive ? { role: staff.role.name } : null,
   }));
 });
 

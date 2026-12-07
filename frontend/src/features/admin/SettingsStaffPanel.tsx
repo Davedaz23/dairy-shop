@@ -268,7 +268,7 @@ export function SettingsStaffPanel({ canManageSettings, canManageUsers }: { canM
                 <option key={r.id} value={r.id}>{r.name}</option>
               ))}
             </Select>
-            <Input value={uTelegramId} onChange={(e) => setUTelegramId(e.target.value)} placeholder="Telegram ID for alerts (optional)" />
+            <Input value={uTelegramId} onChange={(e) => setUTelegramId(e.target.value)} placeholder="Telegram ID (alerts + admin Mini App login)" />
             {createUser.isError && <p role="alert" className="text-xs text-red-700">{createUser.error.message}</p>}
             <Button type="button" disabled={!uUsername.trim() || !uFullName.trim() || uPassword.length < 12 || createUser.isPending} onClick={() => createUser.mutate()}>
               Create Staff Account

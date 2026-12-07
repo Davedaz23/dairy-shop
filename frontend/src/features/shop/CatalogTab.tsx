@@ -51,6 +51,8 @@ export function CatalogTab({
     const qty = qtyMap.get(p.id) ?? 0;
     const minQty = Number(p.minOrderQuantity);
     const maxQty = Number(p.stockQuantity);
+    const step = minQty > 0 && minQty < 1 ? minQty : 1;
+    const roundQty = (v: number) => Math.round(v * 1000) / 1000;
     const displayName = language === "am" && p.nameAm ? p.nameAm : p.name;
     const categoryName = language === "am" && p.category.nameAm ? p.category.nameAm : p.category.name;
 
@@ -110,7 +112,7 @@ export function CatalogTab({
                 type="button"
                 aria-label="Decrease"
                 className="flex size-7 items-center justify-center rounded text-leaf hover:bg-leaf/10"
-                onClick={() => onSetQty(p.id, qty <= minQty ? 0 : Math.max(0, Number((qty - 1).toFixed(3))))}
+                onClick={() => onSetQty(p.id, qty <= minQty ? 0 : roundQty(Math.max(0, qty - step)))}
               >
                 <Minus className="size-3.5" />
               </button>
@@ -118,9 +120,9 @@ export function CatalogTab({
               <button
                 type="button"
                 aria-label="Increase"
-                disabled={qty + 1 > maxQty}
+                disabled={roundQty(qty + step) > maxQty}
                 className="flex size-7 items-center justify-center rounded text-leaf hover:bg-leaf/10 disabled:opacity-40"
-                onClick={() => onSetQty(p.id, Math.min(maxQty, Number((qty + 1).toFixed(3))))}
+                onClick={() => onSetQty(p.id, roundQty(Math.min(maxQty, qty + step)))}
               >
                 <Plus className="size-3.5" />
               </button>

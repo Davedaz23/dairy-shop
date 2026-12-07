@@ -4,6 +4,7 @@ import { ClipboardList, Info, Milk, ShoppingBag, ShoppingCart } from "lucide-rea
 import Script from "next/script";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
 import { CartCheckoutTab } from "@/features/shop/CartCheckoutTab";
 import { CatalogTab } from "@/features/shop/CatalogTab";
 import { InfoTab } from "@/features/shop/InfoTab";
@@ -21,8 +22,12 @@ type WebApp = {
   requestContact?(callback: (shared: boolean) => void): void;
 };
 
-type Session = { accessToken: string; customer: { firstName: string; phone: string | null } };
-type Tab = "shop" | "cart" | "orders" | "info";
+type Session = {
+  accessToken: string;
+  customer: { firstName: string; phone: string | null };
+  staff: { role: string } | null;
+};
+type Tab = "shop" | "cart" | "orders" | "info" | "admin";
 
 const CART_STORAGE_KEY = "dairy_shop_cart_v1";
 
@@ -125,9 +130,16 @@ export default function Shop() {
             <p className="text-[11px] text-ink/55">{t.dailyFresh}</p>
           </div>
         </div>
-        <Button variant="outline" className="h-9 shrink-0 px-3 text-xs" onClick={() => setLanguage(language === "en" ? "am" : "en")}>
-          {language === "en" ? "አማ" : "EN"}
-        </Button>
+        <div className="flex items-center gap-2">
+          {session.data?.staff && (
+            <Button variant="outline" className="h-9 shrink-0 px-3 text-xs" onClick={() => setTab(tab === "admin" ? "shop" : "admin")}>
+              {tab === "admin" ? t.tabShop : "Admin"}
+            </Button>
+          )}
+          <Button variant="outline" className="h-9 shrink-0 px-3 text-xs" onClick={() => setLanguage(language === "en" ? "am" : "en")}>
+            {language === "en" ? "አማ" : "EN"}
+          </Button>
+        </div>
       </header>
 
       {loaded && !webApp?.initData ? (
@@ -154,17 +166,30 @@ export default function Shop() {
         </div>
       ) : (
         <>
-          {tab === "shop" && (
-            <CatalogTab
-              language={language}
-              customerName={session.data.customer.firstName}
-              settings={settings.data}
-              categories={categories.data ?? []}
-              products={products.data ?? []}
-              cart={cart}
-              onSetQty={setQty}
-            />
-          )}
+          {tab === "admin" ? (
+            <div className="flex flex-col gap-3">
+              <Card className="flex flex-col gap-3">
+                <p className="text-sm font-semibold">Admin Panel</p>
+                <p className="text-xs text-ink/70">Open the admin dashboard in this Mini App (auto-signs in with your linked Telegram staff account).</p>
+                <div className="flex gap-2">
+                  <a href="/admin/" className="inline-flex h-11 items-center rounded-xl bg-leaf px-4 text-sm font-semibold text-white">Open Admin</a>
+                  <Button variant="outline" onClick={() => setTab("shop")}>{t.tabShop}</Button>
+                </div>
+              </Card>
+            </div>
+          ) : (
+            <>
+              {tab === "shop" && (
+                <CatalogTab
+                  language={language}
+                  customerName={session.data.customer.firstName}
+                  settings={settings.data}
+                  categories={categories.data ?? []}
+                  products={products.data ?? []}
+                  cart={cart}
+                  onSetQty={setQty}
+                />
+              )}
 
           {tab === "cart" && (
             <CartCheckoutTab
@@ -218,6 +243,8 @@ export default function Shop() {
                 <span>{formatEtb(approxSubtotal)}</span>
               </button>
             </div>
+          )}
+            </>
           )}
 
           <nav className="fixed inset-x-0 bottom-0 z-30 border-t border-black/10 bg-white/95 backdrop-blur">

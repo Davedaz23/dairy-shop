@@ -234,7 +234,8 @@ export function CartCheckoutTab({
                   className="flex size-7 items-center justify-center rounded hover:bg-black/5"
                   onClick={() => {
                     const minQ = Number(item.minOrderQuantity);
-                    onSetQty(item.productId, item.quantity <= minQ ? 0 : Math.max(0, item.quantity - 1));
+                    const step = minQ > 0 && minQ < 1 ? minQ : 1;
+                    onSetQty(item.productId, item.quantity <= minQ ? 0 : Math.round(Math.max(0, item.quantity - step) * 1000) / 1000);
                   }}
                 >
                   <Minus className="size-3.5" />
@@ -243,9 +244,13 @@ export function CartCheckoutTab({
                 <button
                   type="button"
                   aria-label="Increase"
-                  disabled={item.quantity + 1 > Number(item.stockQuantity)}
+                  disabled={Math.round((item.quantity + (Number(item.minOrderQuantity) > 0 && Number(item.minOrderQuantity) < 1 ? Number(item.minOrderQuantity) : 1)) * 1000) / 1000 > Number(item.stockQuantity)}
                   className="flex size-7 items-center justify-center rounded hover:bg-black/5 disabled:opacity-40"
-                  onClick={() => onSetQty(item.productId, item.quantity + 1)}
+                  onClick={() => {
+                    const minQ = Number(item.minOrderQuantity);
+                    const step = minQ > 0 && minQ < 1 ? minQ : 1;
+                    onSetQty(item.productId, Math.round(Math.min(Number(item.stockQuantity), item.quantity + step) * 1000) / 1000);
+                  }}
                 >
                   <Plus className="size-3.5" />
                 </button>

@@ -211,9 +211,12 @@ export default function Admin() {
               {staff.data.fullName} ({staff.data.role})
             </p>
           </div>
-          <Button variant="outline" className="h-9 px-3 text-xs" disabled={logout.isPending} onClick={() => logout.mutate()}>
-            Sign out
-          </Button>
+          <div className="flex items-center gap-2">
+            <a href="/shop/" className="inline-flex h-9 items-center rounded-xl border border-ink/15 px-3 text-xs font-semibold text-ink hover:bg-black/5">Shop</a>
+            <Button variant="outline" className="h-9 px-3 text-xs" disabled={logout.isPending} onClick={() => logout.mutate()}>
+              Sign out
+            </Button>
+          </div>
         </header>
 
         <nav className="flex gap-1.5 overflow-x-auto pb-1">

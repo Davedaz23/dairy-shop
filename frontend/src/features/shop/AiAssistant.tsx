@@ -44,7 +44,9 @@ export function AiAssistant({
 
   const addProduct = (product: Product) => {
     const existing = qtyMap.get(product.id) ?? 0;
-    const next = existing === 0 ? Number(product.minOrderQuantity) : existing + Number(product.minOrderQuantity);
+    const minQty = Number(product.minOrderQuantity);
+    const step = minQty > 0 && minQty < 1 ? minQty : 1;
+    const next = existing === 0 ? minQty : Math.round((existing + step) * 1000) / 1000;
     onSetQty(product.id, Math.min(Number(product.stockQuantity), next));
   };
 

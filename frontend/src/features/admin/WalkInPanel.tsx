@@ -42,10 +42,12 @@ export function WalkInPanel() {
   const addProduct = (product: Product) => {
     setCart((prev) => {
       const existing = prev.find((l) => l.product.id === product.id);
+      const minQty = Number(product.minOrderQuantity);
+      const step = minQty > 0 && minQty < 1 ? minQty : 1;
       if (existing) {
-        return prev.map((l) => (l.product.id === product.id ? { ...l, quantity: l.quantity + 1 } : l));
+        return prev.map((l) => (l.product.id === product.id ? { ...l, quantity: Math.round((l.quantity + step) * 1000) / 1000 } : l));
       }
-      return [...prev, { product, quantity: 1 }];
+      return [...prev, { product, quantity: minQty || 1 }];
     });
   };
 
@@ -127,23 +129,28 @@ export function WalkInPanel() {
                     type="button"
                     className="rounded border px-1.5 py-0.5"
                     onClick={() =>
-                      setCart((prev) =>
-                        line.quantity <= 1
+                      setCart((prev) => {
+                        const minQty = Number(line.product.minOrderQuantity);
+                        const step = minQty > 0 && minQty < 1 ? minQty : 1;
+                        const next = Math.round((line.quantity - step) * 1000) / 1000;
+                        return next < minQty
                           ? prev.filter((l) => l.product.id !== line.product.id)
-                          : prev.map((l) => (l.product.id === line.product.id ? { ...l, quantity: l.quantity - 1 } : l)),
-                      )
+                          : prev.map((l) => (l.product.id === line.product.id ? { ...l, quantity: next } : l));
+                      })
                     }
                   >
                     <Minus className="size-3" />
                   </button>
-                  <span className="w-8 text-center font-semibold">{formatQty(line.quantity)}</span>
+                  <span className="w-10 text-center font-semibold">{formatQty(line.quantity)}</span>
                   <button
                     type="button"
                     className="rounded border px-1.5 py-0.5"
                     onClick={() =>
-                      setCart((prev) =>
-                        prev.map((l) => (l.product.id === line.product.id ? { ...l, quantity: l.quantity + 1 } : l)),
-                      )
+                      setCart((prev) => {
+                        const minQty = Number(line.product.minOrderQuantity);
+                        const step = minQty > 0 && minQty < 1 ? minQty : 1;
+                        return prev.map((l) => (l.product.id === line.product.id ? { ...l, quantity: Math.round((l.quantity + step) * 1000) / 1000 } : l));
+                      })
                     }
                   >
                     <Plus className="size-3" />
