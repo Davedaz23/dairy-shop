@@ -157,7 +157,7 @@ export function OrdersTab({
                   variant="outline"
                   className="h-9 border-red-300 text-xs text-red-700"
                   disabled={cancelOrder.isPending}
-                  onClick={() => cancelOrder.mutate(o.id)}
+                  onClick={() => { if (window.confirm(t.confirmCancelOrder)) cancelOrder.mutate(o.id); }}
                 >
                   <XCircle className="size-3.5" aria-hidden />
                   {cancelOrder.isPending ? t.cancelling : t.cancelOrder}

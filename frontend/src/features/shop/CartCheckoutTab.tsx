@@ -207,10 +207,15 @@ export function CartCheckoutTab({
   }
 
   const deliveryBuildings = (buildings.data ?? []).filter((b) => b.deliveryEnabled);
-  const deliveryReady =
-    fulfillment === "PICKUP" ||
-    selectedAddressId !== "NEW" ||
-    Boolean(buildingId && floor.trim() && apartment.trim() && phone.trim().length >= 7);
+  const missingFields: string[] = [];
+  if (!paymentMethodId) missingFields.push(t.paymentMethod);
+  if (fulfillment === "DELIVERY" && selectedAddressId === "NEW") {
+    if (!buildingId) missingFields.push(t.building);
+    if (!floor.trim()) missingFields.push(t.floor);
+    if (!apartment.trim()) missingFields.push(t.apartmentNo);
+    if (phone.trim().length < 7) missingFields.push(t.contactPhone);
+  }
+  const deliveryReady = fulfillment === "PICKUP" || selectedAddressId !== "NEW" || missingFields.filter((f) => f !== t.paymentMethod).length === 0;
   const hasIssues = (quote.data?.issues.length ?? 0) > 0;
 
   return (
@@ -240,7 +245,24 @@ export function CartCheckoutTab({
                 >
                   <Minus className="size-3.5" />
                 </button>
-                <span className="min-w-5 text-center text-xs font-semibold">{formatQty(item.quantity)}</span>
+                <input
+                  type="number"
+                  inputMode="decimal"
+                  min={0}
+                  max={Number(item.stockQuantity)}
+                  step={Number(item.minOrderQuantity) > 0 && Number(item.minOrderQuantity) < 1 ? Number(item.minOrderQuantity) : 1}
+                  value={item.quantity}
+                  aria-label={t.qty}
+                  className="w-14 bg-transparent text-center text-xs font-semibold outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+                  onChange={(e) => {
+                    const raw = e.target.value;
+                    if (raw === "") { onSetQty(item.productId, 0); return; }
+                    const v = Number(raw);
+                    if (!Number.isFinite(v)) return;
+                    if (v <= 0) { onSetQty(item.productId, 0); return; }
+                    onSetQty(item.productId, Math.round(Math.min(Number(item.stockQuantity), v) * 1000) / 1000);
+                  }}
+                />
                 <button
                   type="button"
                   aria-label="Increase"
@@ -501,11 +523,20 @@ export function CartCheckoutTab({
           </p>
         )}
 
+        {missingFields.length > 0 && (
+          <p className="text-xs text-amber-800">
+            {t.missingFields} {missingFields.join(", ")}
+          </p>
+        )}
+
         <Button
           type="button"
           className="mt-2 w-full"
           disabled={createOrder.isPending || !deliveryReady || hasIssues || !paymentMethodId}
-          onClick={() => createOrder.mutate()}
+          onClick={() => {
+            if (!window.confirm(t.confirmOrderPrompt)) return;
+            createOrder.mutate();
+          }}
         >
           {createOrder.isPending ? t.placingOrder : t.confirmOrder}
         </Button>
