@@ -15,10 +15,13 @@ export function ContractDeliveriesPanel({ canRecord }: { canRecord: boolean }) {
   const [date, setDate] = useState(todayAddisDate());
   const [quantities, setQuantities] = useState<Record<string, string>>({});
   const [notes, setNotes] = useState<Record<string, string>>({});
+  const today = todayAddisDate();
+  const isFuture = date > today;
 
   const daily = useQuery({
     queryKey: ["admin-contract-daily", date],
     queryFn: () => adminApi<ContractDailyResponse>(`/contracts/daily?date=${date}`),
+    refetchInterval: 30_000,
   });
 
   const invalidate = () => {
@@ -62,6 +65,7 @@ export function ContractDeliveriesPanel({ canRecord }: { canRecord: boolean }) {
     quantities[item.contractId] ?? item.delivery?.quantity ?? item.contractedQuantity;
 
   const submit = (item: ContractDailyItem, status: "DELIVERED" | "SKIPPED") => {
+    if (date > todayAddisDate()) return;
     const quantity = Number(quantityFor(item));
     if (status === "DELIVERED" && (!Number.isFinite(quantity) || quantity <= 0)) return;
     record.mutate({
@@ -90,18 +94,30 @@ export function ContractDeliveriesPanel({ canRecord }: { canRecord: boolean }) {
           <div className="flex flex-wrap items-end gap-2">
             <label className="flex flex-col gap-1 text-xs font-medium">
               Date
-              <Input className="h-9 w-40 text-xs" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+              <Input
+                className="h-9 w-40 text-xs"
+                type="date"
+                max={today}
+                value={date}
+                onChange={(e) => setDate(e.target.value)}
+              />
             </label>
             <Button
               type="button"
               variant="outline"
               className="h-9 px-3 text-xs"
-              onClick={() => setDate(todayAddisDate())}
+              onClick={() => setDate(today)}
             >
               Today
             </Button>
           </div>
         </div>
+
+        {isFuture && (
+          <p role="alert" className="rounded-lg bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800">
+            Future deliveries cannot be recorded. Select today or an earlier date.
+          </p>
+        )}
 
         {summary && (
           <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
@@ -206,7 +222,7 @@ export function ContractDeliveriesPanel({ canRecord }: { canRecord: boolean }) {
                       <Button
                         type="button"
                         className="h-9 px-3 text-xs"
-                        disabled={record.isPending}
+                        disabled={record.isPending || isFuture}
                         onClick={() => submit(item, "DELIVERED")}
                       >
                         <CheckCircle2 className="size-4" aria-hidden />
@@ -216,7 +232,7 @@ export function ContractDeliveriesPanel({ canRecord }: { canRecord: boolean }) {
                         type="button"
                         variant="outline"
                         className="h-9 px-3 text-xs"
-                        disabled={record.isPending}
+                        disabled={record.isPending || isFuture}
                         onClick={() => submit(item, "SKIPPED")}
                       >
                         <SkipForward className="size-4" aria-hidden />

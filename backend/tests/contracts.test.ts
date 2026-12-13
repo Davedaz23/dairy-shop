@@ -296,6 +296,13 @@ describe("Milk contract management", () => {
       .auth(ownerToken, { type: "bearer" });
     expect(activateRes.status).toBe(200);
 
+    const futureRes = await request(app)
+      .post(`/api/v1/contracts/${contractId}/deliveries`)
+      .auth(ownerToken, { type: "bearer" })
+      .send({ deliveryDate: dateOffset(1), status: "DELIVERED", quantity: 5 });
+    expect(futureRes.status).toBe(400);
+    expect(futureRes.body.error.message).toContain("future date");
+
     const dailyRes = await request(app)
       .get(`/api/v1/contracts/daily?date=${day}`)
       .auth(ownerToken, { type: "bearer" });

@@ -531,6 +531,9 @@ contractsRouter.post(
       if (contract.settledAt) {
         throw new HttpError(409, "INVALID_STATE", "This contract is already settled and cannot be changed");
       }
+      if (day > window.today) {
+        throw new HttpError(400, "VALIDATION", "Delivery cannot be recorded for a future date");
+      }
       if (day < contract.startDate || day > contract.endDate) {
         throw new HttpError(400, "VALIDATION", "Delivery date must be within the contract period");
       }
