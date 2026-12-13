@@ -88,7 +88,7 @@ function emptyForm(): ContractFormValues {
     startDate: start,
     endDate: addDaysIso(start, 30),
     paymentArrangement: "",
-    deliveryDays: "",
+    deliveryDays: "Daily",
     deliveryArrangement: "",
     notes: "",
     status: "DRAFT",
@@ -323,7 +323,7 @@ function ContractForm({
           <Input
             value={values.deliveryDays}
             onChange={(e) => set("deliveryDays", e.target.value)}
-            placeholder="e.g. Mon, Wed, Fri"
+            placeholder="Daily, or e.g. Mon, Wed, Fri"
           />
         </label>
       </div>
@@ -497,12 +497,37 @@ function statusBadge(status: ContractStatus) {
 function ContractDetail({
   contract,
   loading,
+  canManage,
+  onSettle,
+  onMarkPaid,
+  onDeleteDelivery,
+  settling,
+  markingPaid,
+  deletingDelivery,
 }: {
   contract: MilkContractDetail | undefined;
   loading: boolean;
+  canManage: boolean;
+  onSettle: (contract: MilkContractDetail) => void;
+  onMarkPaid: (contract: MilkContractDetail) => void;
+  onDeleteDelivery: (contract: MilkContractDetail, deliveryId: string) => void;
+  settling: boolean;
+  markingPaid: boolean;
+  deletingDelivery: boolean;
 }) {
   if (loading) return <p className="text-xs text-ink/65">Loading contract details...</p>;
   if (!contract) return null;
+
+  const ended = contract.endDate <= todayAddisDate();
+  const settlementBadge = contract.paidAt ? (
+    <Badge>Paid</Badge>
+  ) : contract.settledAt ? (
+    <Badge variant="amber">Settled · payment pending</Badge>
+  ) : ended && contract.status !== "DRAFT" ? (
+    <Badge variant="red">Awaiting settlement</Badge>
+  ) : (
+    <Badge variant="gray">Open</Badge>
+  );
 
   return (
     <div className="flex flex-col gap-2.5 rounded-lg bg-cream p-3 text-xs">
@@ -514,12 +539,16 @@ function ContractDetail({
           {contract.block ? ` (${contract.block})` : ""}, Fl {contract.floor}, Apt {contract.apartment}
         </p>
         <p><span className="text-ink/60">Product:</span> {contract.productName} ({contract.unitLabel})</p>
-        <p><span className="text-ink/60">Quantity:</span> {formatQty(contract.quantity)} liters</p>
+        <p><span className="text-ink/60">Agreed quantity:</span> {formatQty(contract.quantity)} {contract.unitLabel} per delivery</p>
         <p><span className="text-ink/60">Unit price:</span> {formatEtb(contract.unitPrice)}</p>
-        <p><span className="text-ink/60">Total value:</span> {formatEtb(contract.totalValue)}</p>
+        <p><span className="text-ink/60">Daily deliveries:</span> {contract.deliveryCount} recorded</p>
+        <p><span className="text-ink/60">Skipped days:</span> {contract.skippedCount}</p>
+        <p><span className="text-ink/60">Milk received:</span> {formatQty(contract.deliveredQuantity)} {contract.unitLabel}</p>
+        <p><span className="text-ink/60">Amount due:</span> <span className="font-bold text-leaf">{formatEtb(contract.amountDue)}</span></p>
         <p><span className="text-ink/60">Duration:</span> {contract.startDate} to {contract.endDate} ({durationDays(contract.startDate, contract.endDate)} days)</p>
-        <p><span className="text-ink/60">Payment:</span> {contract.paymentArrangement}</p>
-        <p><span className="text-ink/60">Delivery days:</span> {contract.deliveryDays ?? "Not specified"}</p>
+        <p><span className="text-ink/60">Payment arrangement:</span> {contract.paymentArrangement}</p>
+        <p><span className="text-ink/60">Delivery days:</span> {contract.deliveryDays ?? "Daily"}</p>
+        <p><span className="text-ink/60">Settlement:</span> {settlementBadge}</p>
         <p className="md:col-span-2"><span className="text-ink/60">Delivery arrangement:</span> {contract.deliveryArrangement ?? "Not specified"}</p>
         <p className="md:col-span-2"><span className="text-ink/60">Notes:</span> {contract.notes ?? "None"}</p>
         <p><span className="text-ink/60">Created:</span> {formatAddisTime(contract.createdAt)}</p>
@@ -540,6 +569,86 @@ function ContractDetail({
             <span className="text-ink/60">Terminated:</span> {formatAddisTime(contract.terminatedAt)}
             {contract.terminationReason ? ` — ${contract.terminationReason}` : ""}
           </p>
+        )}
+      </div>
+
+      {contract.settledAt && (
+        <div className="rounded-lg border border-leaf/30 bg-white p-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="font-semibold">Settlement</p>
+            <span className="font-bold text-leaf">{formatEtb(contract.settledAmount ?? contract.amountDue)}</span>
+          </div>
+          <p className="mt-1 text-ink/70">
+            {formatQty(contract.settledQuantity ?? contract.deliveredQuantity)} {contract.unitLabel} received • Settled{" "}
+            {formatAddisTime(contract.settledAt)}
+          </p>
+          {contract.settlementNote && <p className="text-ink/70">Note: {contract.settlementNote}</p>}
+          <p className="text-ink/70">
+            {contract.paidAt ? `Payment received ${formatAddisTime(contract.paidAt)}` : "Payment not received yet"}
+          </p>
+        </div>
+      )}
+
+      <div className="border-t border-black/10 pt-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="font-semibold">Daily Delivery Check ({contract.recordedCount})</p>
+          <div className="flex flex-wrap gap-2">
+            {canManage && !contract.settledAt && ended && contract.status !== "DRAFT" && (
+              <Button
+                type="button"
+                className="h-8 px-2.5 text-xs"
+                disabled={settling}
+                onClick={() => onSettle(contract)}
+              >
+                {settling ? "Settling..." : "Settle Contract"}
+              </Button>
+            )}
+            {canManage && contract.settledAt && !contract.paidAt && (
+              <Button
+                type="button"
+                className="h-8 px-2.5 text-xs"
+                disabled={markingPaid}
+                onClick={() => onMarkPaid(contract)}
+              >
+                {markingPaid ? "Saving..." : "Mark Paid"}
+              </Button>
+            )}
+          </div>
+        </div>
+        <p className="mt-0.5 text-ink/60">Amount due is calculated from the milk actually delivered × unit price.</p>
+        {contract.deliveries.length === 0 ? (
+          <p className="mt-2 text-ink/60">No daily deliveries recorded yet. Use the Milk Deliveries page to check them off.</p>
+        ) : (
+          <div className="mt-2 flex max-h-64 flex-col overflow-y-auto">
+            {contract.deliveries.map((delivery) => (
+              <div
+                key={delivery.id}
+                className="flex flex-wrap items-center justify-between gap-2 border-b border-black/5 py-1.5 last:border-0"
+              >
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-medium">{delivery.deliveryDate}</span>
+                  <Badge variant={delivery.status === "DELIVERED" ? "default" : "gray"}>{delivery.status}</Badge>
+                  <span>
+                    {delivery.status === "DELIVERED"
+                      ? `${formatQty(delivery.quantity)} ${contract.unitLabel}`
+                      : "No delivery"}
+                  </span>
+                  {delivery.note && <span className="text-ink/60">{delivery.note}</span>}
+                </div>
+                {canManage && !contract.settledAt && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="h-7 border-red-300 px-2 text-[11px] text-red-700"
+                    disabled={deletingDelivery}
+                    onClick={() => onDeleteDelivery(contract, delivery.id)}
+                  >
+                    Remove
+                  </Button>
+                )}
+              </div>
+            ))}
+          </div>
         )}
       </div>
 
@@ -614,6 +723,7 @@ export function ContractsPanel({ canManage }: { canManage: boolean }) {
     void qc.invalidateQueries({ queryKey: ["admin-contracts"] });
     void qc.invalidateQueries({ queryKey: ["admin-contract"] });
     void qc.invalidateQueries({ queryKey: ["admin-contract-summary"] });
+    void qc.invalidateQueries({ queryKey: ["admin-contract-daily"] });
   };
 
   const createContract = useMutation({
@@ -671,6 +781,24 @@ export function ContractsPanel({ canManage }: { canManage: boolean }) {
     onSuccess: invalidate,
   });
 
+  const settleContract = useMutation({
+    mutationFn: ({ id, note }: { id: string; note?: string }) =>
+      adminApi(`/contracts/${id}/settle`, { method: "POST", body: { note } }),
+    onSuccess: invalidate,
+  });
+
+  const markPaid = useMutation({
+    mutationFn: ({ id, note }: { id: string; note?: string }) =>
+      adminApi(`/contracts/${id}/mark-paid`, { method: "POST", body: { note } }),
+    onSuccess: invalidate,
+  });
+
+  const deleteDelivery = useMutation({
+    mutationFn: ({ contractId, deliveryId }: { contractId: string; deliveryId: string }) =>
+      adminApi(`/contracts/${contractId}/deliveries/${deliveryId}`, { method: "DELETE" }),
+    onSuccess: invalidate,
+  });
+
   const openCreate = () => {
     setCreating(true);
     setEditing(null);
@@ -700,6 +828,30 @@ export function ContractsPanel({ canManage }: { canManage: boolean }) {
     terminateContract.mutate({ id: contract.id, reason: reason.trim() || undefined });
   };
 
+  const settle = (contract: MilkContractDetail) => {
+    const note = window.prompt(
+      `Settle ${contract.contractNumber}?\n` +
+        `${formatQty(contract.deliveredQuantity)} delivered, amount due ${formatEtb(contract.amountDue)}.\n` +
+        "Optional settlement note:",
+    );
+    if (note === null) return;
+    settleContract.mutate({ id: contract.id, note: note.trim() || undefined });
+  };
+
+  const markContractPaid = (contract: MilkContractDetail) => {
+    const note = window.prompt(
+      `Record payment of ${formatEtb(contract.settledAmount ?? contract.amountDue)} for ${contract.contractNumber}?\n` +
+        "Optional note:",
+    );
+    if (note === null) return;
+    markPaid.mutate({ id: contract.id, note: note.trim() || undefined });
+  };
+
+  const removeDelivery = (contract: MilkContractDetail, deliveryId: string) => {
+    if (!window.confirm(`Remove this delivery record from ${contract.contractNumber}?`)) return;
+    deleteDelivery.mutate({ contractId: contract.id, deliveryId });
+  };
+
   const items = contracts.data?.items ?? [];
   const mutationError =
     createContract.error?.message ??
@@ -707,6 +859,9 @@ export function ContractsPanel({ canManage }: { canManage: boolean }) {
     renewContract.error?.message ??
     changeStatus.error?.message ??
     terminateContract.error?.message ??
+    settleContract.error?.message ??
+    markPaid.error?.message ??
+    deleteDelivery.error?.message ??
     null;
 
   return (
@@ -924,6 +1079,13 @@ export function ContractsPanel({ canManage }: { canManage: boolean }) {
                   <ContractDetail
                     contract={detail.data?.id === contract.id ? detail.data : undefined}
                     loading={detail.isPending || detail.isFetching}
+                    canManage={canManage}
+                    onSettle={settle}
+                    onMarkPaid={markContractPaid}
+                    onDeleteDelivery={removeDelivery}
+                    settling={settleContract.isPending}
+                    markingPaid={markPaid.isPending}
+                    deletingDelivery={deleteDelivery.isPending}
                   />
                 )}
               </Card>

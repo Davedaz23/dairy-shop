@@ -1,7 +1,7 @@
 import { db } from "../../database/db.js";
 import type { Prisma } from "../../generated/prisma/client.js";
 import { addisDateString } from "../../utils/time.js";
-import { fromCents, fromMilli, toCents, toMilli } from "../../utils/money.js";
+import { fromCents, fromMilli, lineTotalCents, toCents, toMilli } from "../../utils/money.js";
 import { queueNotification, notifyAdmins } from "../notifications/service.js";
 import { getShopSettings } from "../settings/routes.js";
 
@@ -13,6 +13,20 @@ export const contractInclude = {
   renewals: {
     select: { id: true, contractNumber: true, status: true, startDate: true, endDate: true },
     orderBy: { createdAt: "asc" as const },
+  },
+  deliveries: {
+    select: {
+      id: true,
+      contractId: true,
+      deliveryDate: true,
+      quantity: true,
+      status: true,
+      note: true,
+      recordedById: true,
+      createdAt: true,
+      updatedAt: true,
+    },
+    orderBy: { deliveryDate: "asc" as const },
   },
 } satisfies Prisma.MilkContractInclude;
 
@@ -54,6 +68,84 @@ export function isInExpiryWindow(row: { status: string; endDate: Date }, window:
   return row.status === "ACTIVE" && row.endDate >= window.today && row.endDate <= window.cutoff;
 }
 
+const WEEKDAY_NAMES = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
+const WEEKDAY_SHORT = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
+const WEEKDAY_ALIASES: Record<string, number> = {
+  sun: 0,
+  sunday: 0,
+  mon: 1,
+  monday: 1,
+  tue: 2,
+  tues: 2,
+  tuesday: 2,
+  wed: 3,
+  wednesday: 3,
+  thu: 4,
+  thur: 4,
+  thurs: 4,
+  thursday: 4,
+  fri: 5,
+  friday: 5,
+  sat: 6,
+  saturday: 6,
+};
+
+/**
+ * Contracts are daily by default. When deliveryDays lists specific weekdays we
+ * only call the contract due on those days.
+ */
+export function isContractDueOn(deliveryDays: string | null, date: Date): boolean {
+  const text = (deliveryDays ?? "").toLowerCase();
+  if (!text.trim() || text.includes("daily") || text.includes("every day") || text.includes("everyday")) {
+    return true;
+  }
+
+  const tokens = text.split(/[^a-z]+/).filter(Boolean);
+  const weekdays = tokens.map((token) => WEEKDAY_ALIASES[token]).filter((day): day is number => day !== undefined);
+  if (weekdays.length === 0) return true;
+  return weekdays.includes(date.getUTCDay());
+}
+
+function serializeContractDelivery(row: {
+  id: string;
+  contractId: string;
+  deliveryDate: Date;
+  quantity: Prisma.Decimal;
+  status: string;
+  note: string | null;
+  recordedById: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+}) {
+  return {
+    id: row.id,
+    contractId: row.contractId,
+    deliveryDate: dateOnly(row.deliveryDate),
+    quantity: fromMilli(toMilli(row.quantity)),
+    status: row.status,
+    note: row.note,
+    recordedById: row.recordedById,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+  };
+}
+
+export function deliveryTotals(
+  unitPrice: Prisma.Decimal | string | number,
+  deliveries: Array<{ quantity: Prisma.Decimal; status: string }>,
+) {
+  const delivered = deliveries.filter((d) => d.status === "DELIVERED");
+  const deliveredMilli = delivered.reduce((sum, d) => sum + toMilli(d.quantity), 0);
+  const deliveredQuantity = fromMilli(deliveredMilli);
+  return {
+    deliveredQuantity,
+    amountDue: fromCents(lineTotalCents(unitPrice, deliveredQuantity)),
+    deliveryCount: delivered.length,
+    skippedCount: deliveries.filter((d) => d.status === "SKIPPED").length,
+    recordedCount: deliveries.length,
+  };
+}
+
 function serializeContractRef(row: { id: string; contractNumber: number; status: string; startDate: Date; endDate: Date }) {
   return {
     id: row.id,
@@ -65,6 +157,7 @@ function serializeContractRef(row: { id: string; contractNumber: number; status:
 }
 
 export function serializeContract(row: ContractRow, window: ExpiryWindow) {
+  const totals = deliveryTotals(row.unitPrice, row.deliveries);
   return {
     id: row.id,
     contractNumber: formatContractNumber(row.contractNumber),
@@ -101,6 +194,13 @@ export function serializeContract(row: ContractRow, window: ExpiryWindow) {
     renewalDate: row.renewalDate?.toISOString() ?? null,
     terminatedAt: row.terminatedAt?.toISOString() ?? null,
     terminationReason: row.terminationReason,
+    deliveries: row.deliveries.map(serializeContractDelivery),
+    ...totals,
+    settledAt: row.settledAt?.toISOString() ?? null,
+    settledQuantity: row.settledQuantity === null ? null : fromMilli(toMilli(row.settledQuantity)),
+    settledAmount: row.settledAmount === null ? null : fromCents(toCents(row.settledAmount)),
+    settlementNote: row.settlementNote,
+    paidAt: row.paidAt?.toISOString() ?? null,
     createdById: row.createdById,
     updatedById: row.updatedById,
     createdAt: row.createdAt.toISOString(),

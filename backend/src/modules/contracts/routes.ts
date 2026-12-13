@@ -8,21 +8,25 @@ import { HttpError, ok } from "../../utils/http.js";
 import { clientIp } from "../../utils/ip.js";
 import {
   formatQty,
+  formatEtb,
   fromCents,
   fromMilli,
   lineTotalCents,
   toCents,
   toMilli,
 } from "../../utils/money.js";
+import { addisDateString } from "../../utils/time.js";
 import { flushPendingNotifications, queueNotification } from "../notifications/service.js";
 import {
   addDays,
   contractDetailInclude,
   contractInclude,
   dateOnly,
+  deliveryTotals,
   expireOverdueContracts,
   formatContractNumber,
   getExpiryWindow,
+  isContractDueOn,
   parseDateOnly,
   queueContractExpiryReminders,
   serializeContract,
@@ -71,6 +75,21 @@ const renewContractSchema = z.strictObject({
 
 const terminateContractSchema = z.strictObject({
   reason: z.string().trim().max(300).optional(),
+});
+
+const recordDeliverySchema = z.strictObject({
+  deliveryDate: dateSchema.optional(),
+  quantity: z.coerce.number().min(0).max(1_000_000).optional(),
+  status: z.enum(["DELIVERED", "SKIPPED"]).default("DELIVERED"),
+  note: z.string().trim().max(300).nullable().optional(),
+});
+
+const settleContractSchema = z.strictObject({
+  note: z.string().trim().max(300).nullable().optional(),
+});
+
+const markPaidSchema = z.strictObject({
+  note: z.string().trim().max(300).nullable().optional(),
 });
 
 function resolveRange(startDate: string, endDate: string) {
@@ -129,16 +148,34 @@ contractsRouter.get("/summary", requireStaff(["contracts.view", "contracts.manag
   await expireOverdueContracts(window);
   await queueContractExpiryReminders(window);
 
-  const [totalActive, expiringSoon, expired, activeContracts] = await Promise.all([
+  const [totalActive, expiringSoon, expired, activeContracts, todaysContracts, settlementsPending] = await Promise.all([
     db.milkContract.count({ where: { status: "ACTIVE" } }),
     db.milkContract.count({
       where: { status: "ACTIVE", endDate: { gte: window.today, lte: window.cutoff } },
     }),
     db.milkContract.count({ where: { status: "EXPIRED" } }),
     db.milkContract.findMany({ where: { status: "ACTIVE" }, select: { quantity: true } }),
+    db.milkContract.findMany({
+      where: {
+        status: "ACTIVE",
+        startDate: { lte: window.today },
+        endDate: { gte: window.today },
+      },
+      select: {
+        id: true,
+        deliveryDays: true,
+        deliveries: { where: { deliveryDate: window.today }, select: { status: true } },
+      },
+    }),
+    db.milkContract.count({
+      where: { settledAt: null, endDate: { lte: window.today }, status: { not: "DRAFT" } },
+    }),
   ]);
 
   const totalQuantityMilli = activeContracts.reduce((sum, c) => sum + toMilli(c.quantity), 0);
+  const dueToday = todaysContracts.filter((c) => isContractDueOn(c.deliveryDays, window.today));
+  const todayDelivered = dueToday.filter((c) => c.deliveries.some((d) => d.status === "DELIVERED")).length;
+  const todayPending = dueToday.filter((c) => c.deliveries.length === 0).length;
   await flushPendingNotifications().catch(() => {});
 
   res.json(
@@ -147,6 +184,10 @@ contractsRouter.get("/summary", requireStaff(["contracts.view", "contracts.manag
       expiringSoon,
       expired,
       totalContractedQuantity: fromMilli(totalQuantityMilli),
+      todayDeliveries: dueToday.length,
+      todayDelivered,
+      todayPending,
+      settlementsPending,
       warningDays: window.warningDays,
     }),
   );
@@ -199,6 +240,120 @@ contractsRouter.get(
           })),
         })),
       ),
+    );
+  },
+);
+
+contractsRouter.get(
+  "/daily",
+  requireStaff(["contracts.view", "contracts.manage", "deliveries.manage", "deliveries.own"]),
+  async (req, res) => {
+    const dateRaw =
+      typeof req.query.date === "string" && req.query.date ? dateSchema.parse(req.query.date) : addisDateString();
+    const day = parseDateOnly(dateRaw);
+    const window = await getExpiryWindow();
+    await expireOverdueContracts(window);
+
+    const rows = await db.milkContract.findMany({
+      where: {
+        status: { not: "DRAFT" },
+        startDate: { lte: day },
+        endDate: { gte: day },
+      },
+      include: {
+        deliveries: { where: { deliveryDate: day } },
+      },
+      orderBy: { contractNumber: "asc" },
+    });
+
+    const items: Array<{
+      contractId: string;
+      contractNumber: string;
+      customerName: string;
+      customerPhone: string;
+      building: string;
+      block: string | null;
+      floor: string;
+      apartment: string;
+      productName: string;
+      unitLabel: string;
+      contractedQuantity: string;
+      unitPrice: string;
+      contractStatus: ContractStatus;
+      deliveryDays: string | null;
+      isDue: boolean;
+      delivery: {
+        id: string;
+        status: string;
+        quantity: string;
+        note: string | null;
+        recordedById: string | null;
+        updatedAt: string;
+      } | null;
+    }> = [];
+    let dueCount = 0;
+    let deliveredCount = 0;
+    let skippedCount = 0;
+    let pendingCount = 0;
+    let deliveredMilli = 0;
+    let amountCents = 0;
+
+    for (const contract of rows) {
+      const record = contract.deliveries[0] ?? null;
+      const isDue = isContractDueOn(contract.deliveryDays, day);
+      if (!isDue && !record) continue;
+
+      if (isDue) dueCount++;
+      if (!record) {
+        pendingCount++;
+      } else if (record.status === "DELIVERED") {
+        deliveredCount++;
+        deliveredMilli += toMilli(record.quantity);
+        amountCents += lineTotalCents(contract.unitPrice, record.quantity);
+      } else {
+        skippedCount++;
+      }
+
+      items.push({
+        contractId: contract.id,
+        contractNumber: formatContractNumber(contract.contractNumber),
+        customerName: contract.customerName,
+        customerPhone: contract.customerPhone,
+        building: contract.building,
+        block: contract.block,
+        floor: contract.floor,
+        apartment: contract.apartment,
+        productName: contract.productName,
+        unitLabel: contract.unitLabel,
+        contractedQuantity: fromMilli(toMilli(contract.quantity)),
+        unitPrice: fromCents(toCents(contract.unitPrice)),
+        contractStatus: contract.status,
+        deliveryDays: contract.deliveryDays,
+        isDue,
+        delivery: record
+          ? {
+              id: record.id,
+              status: record.status,
+              quantity: fromMilli(toMilli(record.quantity)),
+              note: record.note,
+              recordedById: record.recordedById,
+              updatedAt: record.updatedAt.toISOString(),
+            }
+          : null,
+      });
+    }
+
+    res.json(
+      ok({
+        date: dateRaw,
+        dueCount,
+        deliveredCount,
+        skippedCount,
+        pendingCount,
+        deliveredQuantity: fromMilli(deliveredMilli),
+        amountDue: fromCents(amountCents),
+        items,
+      }),
     );
   },
 );
@@ -356,6 +511,255 @@ contractsRouter.get("/:id", requireStaff(["contracts.view", "contracts.manage"])
   if (!contract) throw new HttpError(404, "NOT_FOUND", "Contract not found");
 
   res.json(ok(serializeContractDetail(contract, window)));
+});
+
+contractsRouter.post(
+  "/:id/deliveries",
+  requireStaff(["contracts.manage", "deliveries.manage", "deliveries.own"]),
+  async (req, res) => {
+    const id = z.string().uuid().parse(req.params.id);
+    const body = recordDeliverySchema.parse(req.body ?? {});
+    const day = parseDateOnly(body.deliveryDate ?? addisDateString());
+    const window = await getExpiryWindow();
+
+    const updated = await db.$transaction(async (tx) => {
+      const contract = await tx.milkContract.findUnique({ where: { id } });
+      if (!contract) throw new HttpError(404, "NOT_FOUND", "Contract not found");
+      if (contract.status === "DRAFT") {
+        throw new HttpError(409, "INVALID_STATE", "Activate the contract before recording deliveries");
+      }
+      if (contract.settledAt) {
+        throw new HttpError(409, "INVALID_STATE", "This contract is already settled and cannot be changed");
+      }
+      if (day < contract.startDate || day > contract.endDate) {
+        throw new HttpError(400, "VALIDATION", "Delivery date must be within the contract period");
+      }
+
+      const quantity =
+        body.status === "SKIPPED"
+          ? "0.000"
+          : fromMilli(toMilli(body.quantity ?? Number(contract.quantity)));
+      if (body.status === "DELIVERED" && Number(quantity) <= 0) {
+        throw new HttpError(400, "VALIDATION", "Delivered quantity must be greater than zero");
+      }
+
+      const existing = await tx.contractDelivery.findUnique({
+        where: { contractId_deliveryDate: { contractId: id, deliveryDate: day } },
+      });
+
+      await tx.contractDelivery.upsert({
+        where: { contractId_deliveryDate: { contractId: id, deliveryDate: day } },
+        create: {
+          contractId: id,
+          deliveryDate: day,
+          quantity,
+          status: body.status,
+          note: body.note ?? null,
+          recordedById: res.locals.staff.id,
+        },
+        update: {
+          quantity,
+          status: body.status,
+          note: body.note ?? null,
+          recordedById: res.locals.staff.id,
+        },
+      });
+
+      await recordAudit(tx, {
+        actorId: res.locals.staff.id,
+        action: existing ? "CONTRACT_DELIVERY_UPDATED" : "CONTRACT_DELIVERY_RECORDED",
+        entity: "MilkContract",
+        entityId: id,
+        details: {
+          contractNumber: formatContractNumber(contract.contractNumber),
+          deliveryDate: dateOnly(day),
+          quantity,
+          status: body.status,
+        },
+        ip: clientIp(req),
+      });
+
+      return tx.milkContract.findUniqueOrThrow({ where: { id }, include: contractInclude });
+    });
+
+    res.json(ok(serializeContract(updated, window)));
+  },
+);
+
+contractsRouter.delete(
+  "/:id/deliveries/:deliveryId",
+  requireStaff(["contracts.manage", "deliveries.manage"]),
+  async (req, res) => {
+    const id = z.string().uuid().parse(req.params.id);
+    const deliveryId = z.string().uuid().parse(req.params.deliveryId);
+
+    await db.$transaction(async (tx) => {
+      const delivery = await tx.contractDelivery.findUnique({
+        where: { id: deliveryId },
+        include: { contract: { select: { id: true, contractNumber: true, settledAt: true } } },
+      });
+      if (!delivery || delivery.contractId !== id) {
+        throw new HttpError(404, "NOT_FOUND", "Delivery record not found");
+      }
+      if (delivery.contract.settledAt) {
+        throw new HttpError(409, "INVALID_STATE", "This contract is already settled and cannot be changed");
+      }
+
+      await tx.contractDelivery.delete({ where: { id: deliveryId } });
+      await recordAudit(tx, {
+        actorId: res.locals.staff.id,
+        action: "CONTRACT_DELIVERY_DELETED",
+        entity: "MilkContract",
+        entityId: id,
+        details: {
+          contractNumber: formatContractNumber(delivery.contract.contractNumber),
+          deliveryDate: dateOnly(delivery.deliveryDate),
+          quantity: fromMilli(toMilli(delivery.quantity)),
+          status: delivery.status,
+        },
+        ip: clientIp(req),
+      });
+    });
+
+    res.json(ok({ id: deliveryId, deleted: true }));
+  },
+);
+
+contractsRouter.post("/:id/settle", requireStaff("contracts.manage"), async (req, res) => {
+  const id = z.string().uuid().parse(req.params.id);
+  const body = settleContractSchema.parse(req.body ?? {});
+  const window = await getExpiryWindow();
+
+  const updated = await db.$transaction(async (tx) => {
+    const contract = await tx.milkContract.findUnique({
+      where: { id },
+      include: { deliveries: true, customer: { select: { telegramId: true } } },
+    });
+    if (!contract) throw new HttpError(404, "NOT_FOUND", "Contract not found");
+    if (contract.status === "DRAFT") {
+      throw new HttpError(409, "INVALID_STATE", "A draft contract cannot be settled");
+    }
+    if (contract.settledAt) {
+      throw new HttpError(409, "INVALID_STATE", "This contract has already been settled");
+    }
+    if (contract.status === "ACTIVE" && contract.endDate > window.today) {
+      throw new HttpError(409, "INVALID_STATE", "The contract has not ended yet");
+    }
+    if (contract.deliveries.length === 0) {
+      throw new HttpError(409, "INVALID_STATE", "No deliveries have been recorded for this contract");
+    }
+
+    const totals = deliveryTotals(contract.unitPrice, contract.deliveries);
+    const number = formatContractNumber(contract.contractNumber);
+    const now = new Date();
+
+    await tx.milkContract.update({
+      where: { id },
+      data: {
+        settledAt: now,
+        settledQuantity: totals.deliveredQuantity,
+        settledAmount: totals.amountDue,
+        settlementNote: body.note ?? null,
+        updatedById: res.locals.staff.id,
+      },
+    });
+    await tx.contractHistory.create({
+      data: {
+        contractId: id,
+        action: "SETTLED",
+        changedById: res.locals.staff.id,
+        changedByName: res.locals.staff.username,
+        note: `Settlement: ${formatQty(totals.deliveredQuantity)} ${contract.unitLabel} delivered, ${formatEtb(totals.amountDue)} due`,
+        details: {
+          deliveredQuantity: totals.deliveredQuantity,
+          amountDue: totals.amountDue,
+          settlementNote: body.note ?? null,
+        },
+      },
+    });
+    await recordAudit(tx, {
+      actorId: res.locals.staff.id,
+      action: "CONTRACT_SETTLED",
+      entity: "MilkContract",
+      entityId: id,
+      details: {
+        contractNumber: number,
+        deliveredQuantity: totals.deliveredQuantity,
+        amountDue: totals.amountDue,
+      },
+      ip: clientIp(req),
+    });
+
+    await queueNotification(tx, {
+      dedupeKey: `contract:settled:${id}`,
+      chatId: contract.customer.telegramId,
+      text:
+        `Your milk contract ${number} has ended.\n` +
+        `Received: ${formatQty(totals.deliveredQuantity)} ${contract.unitLabel}\n` +
+        `Amount due: ${formatEtb(totals.amountDue)}.`,
+    });
+
+    return tx.milkContract.findUniqueOrThrow({ where: { id }, include: contractInclude });
+  });
+
+  await flushPendingNotifications().catch(() => {});
+  res.json(ok(serializeContract(updated, window)));
+});
+
+contractsRouter.post("/:id/mark-paid", requireStaff("contracts.manage"), async (req, res) => {
+  const id = z.string().uuid().parse(req.params.id);
+  const body = markPaidSchema.parse(req.body ?? {});
+  const window = await getExpiryWindow();
+
+  const updated = await db.$transaction(async (tx) => {
+    const contract = await tx.milkContract.findUnique({
+      where: { id },
+      include: { customer: { select: { telegramId: true } } },
+    });
+    if (!contract) throw new HttpError(404, "NOT_FOUND", "Contract not found");
+    if (!contract.settledAt) {
+      throw new HttpError(409, "INVALID_STATE", "Settle the contract before recording payment");
+    }
+    if (contract.paidAt) {
+      return tx.milkContract.findUniqueOrThrow({ where: { id }, include: contractInclude });
+    }
+
+    const number = formatContractNumber(contract.contractNumber);
+    const amount = contract.settledAmount === null ? "0.00" : fromCents(toCents(contract.settledAmount));
+    const now = new Date();
+
+    await tx.milkContract.update({
+      where: { id },
+      data: { paidAt: now, updatedById: res.locals.staff.id },
+    });
+    await tx.contractHistory.create({
+      data: {
+        contractId: id,
+        action: "PAID",
+        changedById: res.locals.staff.id,
+        changedByName: res.locals.staff.username,
+        note: body.note ?? `Payment received: ${formatEtb(amount)}`,
+      },
+    });
+    await recordAudit(tx, {
+      actorId: res.locals.staff.id,
+      action: "CONTRACT_PAID",
+      entity: "MilkContract",
+      entityId: id,
+      details: { contractNumber: number, amount },
+      ip: clientIp(req),
+    });
+    await queueNotification(tx, {
+      dedupeKey: `contract:paid:${id}`,
+      chatId: contract.customer.telegramId,
+      text: `Payment received for milk contract ${number} (${formatEtb(amount)}). Thank you!`,
+    });
+
+    return tx.milkContract.findUniqueOrThrow({ where: { id }, include: contractInclude });
+  });
+
+  await flushPendingNotifications().catch(() => {});
+  res.json(ok(serializeContract(updated, window)));
 });
 
 contractsRouter.patch("/:id", requireStaff("contracts.manage"), async (req, res) => {

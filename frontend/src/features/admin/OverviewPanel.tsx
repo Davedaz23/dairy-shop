@@ -80,11 +80,13 @@ export function OverviewPanel({ canViewContracts = false }: { canViewContracts?:
       {canViewContracts && contracts.data && (
         <Card className="flex flex-col gap-2">
           <h2 className="text-sm font-semibold">Milk Contracts</h2>
-          <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
             {[
               { label: "Active Contracts", value: String(contracts.data.totalActive) },
+              { label: "Deliveries Today", value: `${contracts.data.todayDelivered}/${contracts.data.todayDeliveries}` },
+              { label: "Pending Today", value: String(contracts.data.todayPending) },
+              { label: "Awaiting Settlement", value: String(contracts.data.settlementsPending) },
               { label: "Expiring Soon", value: String(contracts.data.expiringSoon) },
-              { label: "Expired Contracts", value: String(contracts.data.expired) },
               { label: "Contracted Milk", value: `${formatQty(contracts.data.totalContractedQuantity)} L` },
             ].map((item) => (
               <div key={item.label}>

@@ -84,6 +84,11 @@ enum ContractStatus {
   RENEWED
 }
 
+enum ContractDeliveryStatus {
+  DELIVERED
+  SKIPPED
+}
+
 model Role {
   id          String           @id @default(uuid()) @db.Uuid
   name        String           @unique
@@ -467,15 +472,39 @@ model MilkContract {
   renewalDate          DateTime?       @db.Timestamptz(3)
   terminatedAt         DateTime?       @db.Timestamptz(3)
   terminationReason    String?
+  settledAt            DateTime?       @db.Timestamptz(3)
+  settledQuantity      Decimal?        @db.Decimal(12, 3)
+  settledAmount        Decimal?        @db.Decimal(12, 2)
+  settlementNote       String?
+  paidAt               DateTime?       @db.Timestamptz(3)
   createdById          String?         @db.Uuid
   updatedById          String?         @db.Uuid
   createdAt            DateTime        @default(now()) @db.Timestamptz(3)
   updatedAt            DateTime        @updatedAt @db.Timestamptz(3)
   history              ContractHistory[]
+  deliveries           ContractDelivery[]
 
   @@index([status, endDate])
   @@index([customerId])
   @@index([renewedFromId])
+}
+
+/// One row per contract per day. Daily milk deliveries are checked off here and
+/// the settled total is calculated from the quantities actually received.
+model ContractDelivery {
+  id             String                 @id @default(uuid()) @db.Uuid
+  contractId     String                 @db.Uuid
+  contract       MilkContract           @relation(fields: [contractId], references: [id], onDelete: Cascade)
+  deliveryDate   DateTime               @db.Date
+  quantity       Decimal                @default(0) @db.Decimal(12, 3)
+  status         ContractDeliveryStatus @default(DELIVERED)
+  note           String?
+  recordedById   String?                @db.Uuid
+  createdAt      DateTime               @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime               @updatedAt @db.Timestamptz(3)
+
+  @@unique([contractId, deliveryDate])
+  @@index([deliveryDate, status])
 }
 
 model ContractHistory {

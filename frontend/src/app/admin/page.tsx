@@ -1,7 +1,26 @@
 "use client";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Milk } from "lucide-react";
+import {
+  BarChart3,
+  Building2,
+  ClipboardCheck,
+  CreditCard,
+  ExternalLink,
+  LayoutDashboard,
+  LogOut,
+  Menu,
+  Milk,
+  Package,
+  Settings,
+  ShoppingBag,
+  Store,
+  Truck,
+  Users,
+  Warehouse,
+  X,
+  type LucideIcon,
+} from "lucide-react";
 import Script from "next/script";
 import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
@@ -11,6 +30,7 @@ import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { ApartmentsPanel } from "@/features/admin/ApartmentsPanel";
 import { CatalogPanel } from "@/features/admin/CatalogPanel";
+import { ContractDeliveriesPanel } from "@/features/admin/ContractDeliveriesPanel";
 import { ContractsPanel } from "@/features/admin/ContractsPanel";
 import { CustomersPanel } from "@/features/admin/CustomersPanel";
 import { DeliveriesPanel } from "@/features/admin/DeliveriesPanel";
@@ -46,6 +66,7 @@ type Section =
   | "orders"
   | "walkin"
   | "deliveries"
+  | "milk-deliveries"
   | "catalog"
   | "inventory"
   | "payments"
@@ -55,10 +76,13 @@ type Section =
   | "reports"
   | "settings";
 
+type NavItem = { id: Section; label: string; description: string; icon: LucideIcon; show: boolean };
+
 export default function Admin() {
   const client = useQueryClient();
   const [section, setSection] = useState<Section | null>(null);
   const [tgReady, setTgReady] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
 
   const staff = useQuery({
     queryKey: ["staff"],
@@ -119,23 +143,34 @@ export default function Admin() {
   const perms = staff.data?.permissions ?? [];
   const has = (...needed: string[]) => needed.some((p) => perms.includes(p));
 
-  const navItems: Array<{ id: Section; label: string; show: boolean }> = [
-    { id: "overview", label: "Overview", show: has("dashboard.view", "reports.view") },
-    { id: "orders", label: "Orders", show: has("orders.manage") },
-    { id: "walkin", label: "Walk-in POS", show: has("sales.walkin", "orders.manage") },
-    { id: "deliveries", label: "Deliveries", show: has("deliveries.manage", "deliveries.own", "orders.manage") },
-    { id: "payments", label: "Payments", show: has("payments.verify", "orders.manage") },
-    { id: "catalog", label: "Products", show: has("products.manage") },
-    { id: "inventory", label: "Inventory", show: has("inventory.manage") },
-    { id: "apartments", label: "Apartments", show: has("apartments.manage") },
-    { id: "customers", label: "Customers", show: has("customers.view") },
-    { id: "contracts", label: "Contracts", show: has("contracts.view", "contracts.manage") },
-    { id: "reports", label: "Reports & Expenses", show: has("reports.view", "expenses.manage") },
-    { id: "settings", label: "Settings & Staff", show: has("settings.manage", "users.manage") },
+  const navItems: NavItem[] = [
+    { id: "overview", label: "Overview", description: "Today's shop pulse", icon: LayoutDashboard, show: has("dashboard.view", "reports.view") },
+    { id: "orders", label: "Orders", description: "Telegram customer orders", icon: ShoppingBag, show: has("orders.manage") },
+    { id: "walkin", label: "Walk-in POS", description: "In-store sales", icon: Store, show: has("sales.walkin", "orders.manage") },
+    { id: "deliveries", label: "Deliveries", description: "Assign and complete order deliveries", icon: Truck, show: has("deliveries.manage", "deliveries.own", "orders.manage") },
+    { id: "milk-deliveries", label: "Milk Deliveries", description: "Daily contract delivery check", icon: ClipboardCheck, show: has("contracts.view", "contracts.manage", "deliveries.manage", "deliveries.own") },
+    { id: "payments", label: "Payments", description: "Verify and record payments", icon: CreditCard, show: has("payments.verify", "orders.manage") },
+    { id: "catalog", label: "Products", description: "Products, prices and categories", icon: Package, show: has("products.manage") },
+    { id: "inventory", label: "Inventory", description: "Stock, batches and movements", icon: Warehouse, show: has("inventory.manage") },
+    { id: "apartments", label: "Apartments", description: "Buildings and delivery fees", icon: Building2, show: has("apartments.manage") },
+    { id: "customers", label: "Customers", description: "Customer directory", icon: Users, show: has("customers.view") },
+    { id: "contracts", label: "Contracts", description: "Milk contracts, renewals and billing", icon: Milk, show: has("contracts.view", "contracts.manage") },
+    { id: "reports", label: "Reports & Expenses", description: "Sales, expenses and performance", icon: BarChart3, show: has("reports.view", "expenses.manage") },
+    { id: "settings", label: "Settings & Staff", description: "Shop settings and team access", icon: Settings, show: has("settings.manage", "users.manage") },
+  ];
+
+  const navGroups: Array<{ title: string; ids: Section[] }> = [
+    { title: "Workspace", ids: ["overview"] },
+    { title: "Operations", ids: ["orders", "walkin", "deliveries", "milk-deliveries", "payments"] },
+    { title: "Catalog", ids: ["catalog", "inventory", "apartments"] },
+    { title: "Customers", ids: ["customers", "contracts"] },
+    { title: "Insights", ids: ["reports"] },
+    { title: "System", ids: ["settings"] },
   ];
 
   const visibleNav = navItems.filter((n) => n.show);
   const activeSection = section && visibleNav.some((n) => n.id === section) ? section : visibleNav[0]?.id ?? null;
+  const activeItem = navItems.find((n) => n.id === activeSection) ?? null;
 
   useEffect(() => {
     if (visibleNav.length > 0 && !section) {
@@ -200,62 +235,170 @@ export default function Admin() {
     );
   }
 
+  const initials =
+    staff.data.fullName
+      .split(/\s+/)
+      .map((part) => part[0])
+      .join("")
+      .slice(0, 2)
+      .toUpperCase() || "DS";
+
+  const groupedNav = navGroups
+    .map((group) => ({
+      title: group.title,
+      items: group.ids
+        .map((id) => visibleNav.find((item) => item.id === id))
+        .filter((item): item is NavItem => item !== undefined),
+    }))
+    .filter((group) => group.items.length > 0);
+
   return (
     <>
       {telegramScript}
-      <main className="mx-auto flex max-w-6xl flex-col gap-4 p-4 md:p-6">
-        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-black/10 pb-3">
-          <div>
-            <h1 className="flex items-center gap-2 text-lg font-bold">
-              <Milk className="text-leaf" aria-hidden />
-              Dairy Shop Management
-            </h1>
-            <p className="text-xs text-ink/65">
-              {staff.data.fullName} ({staff.data.role})
-            </p>
-          </div>
-          <div className="flex items-center gap-2">
-            <a href="/shop/" className="inline-flex h-9 items-center rounded-xl border border-ink/15 px-3 text-xs font-semibold text-ink hover:bg-black/5">Shop</a>
-            <Button variant="outline" className="h-9 px-3 text-xs" disabled={logout.isPending} onClick={() => logout.mutate()}>
-              Sign out
-            </Button>
-          </div>
-        </header>
+      <div className="min-h-screen bg-cream lg:flex">
+        {menuOpen && (
+          <div
+            className="fixed inset-0 z-30 bg-black/40 backdrop-blur-sm lg:hidden"
+            onClick={() => setMenuOpen(false)}
+            aria-hidden
+          />
+        )}
 
-        <nav className="flex gap-1.5 overflow-x-auto pb-1">
-          {visibleNav.map((item) => (
+        <aside
+          className={`fixed inset-y-0 left-0 z-40 flex w-64 flex-col border-r border-black/10 bg-white shadow-xl transition-transform duration-200 lg:sticky lg:top-0 lg:h-screen lg:translate-x-0 lg:shadow-none ${
+            menuOpen ? "translate-x-0" : "-translate-x-full"
+          }`}
+        >
+          <div className="flex items-center justify-between gap-2 border-b border-black/10 px-4 py-4">
+            <div className="flex items-center gap-2.5">
+              <span className="flex size-9 items-center justify-center rounded-xl bg-leaf text-white">
+                <Milk className="size-5" aria-hidden />
+              </span>
+              <div>
+                <p className="text-sm font-bold">Dairy Shop</p>
+                <p className="text-[11px] text-ink/55">Admin workspace</p>
+              </div>
+            </div>
             <button
-              key={item.id}
               type="button"
-              onClick={() => setSection(item.id)}
-              className={`shrink-0 rounded-lg px-3 py-2 text-xs font-medium transition ${
-                activeSection === item.id ? "bg-leaf text-white" : "border border-black/12 bg-white text-ink hover:bg-black/5"
-              }`}
+              className="rounded-lg p-1.5 text-ink/60 hover:bg-black/5 lg:hidden"
+              onClick={() => setMenuOpen(false)}
+              aria-label="Close menu"
             >
-              {item.label}
+              <X className="size-4" />
             </button>
-          ))}
-        </nav>
+          </div>
 
-        <section>
-          {activeSection === "overview" && <OverviewPanel canViewContracts={has("contracts.view", "contracts.manage")} />}
-          {activeSection === "orders" && <OrdersPanel />}
-          {activeSection === "walkin" && <WalkInPanel />}
-          {activeSection === "deliveries" && <DeliveriesPanel canManage={has("deliveries.manage", "orders.manage")} />}
-          {activeSection === "payments" && <PaymentsPanel canVerify={has("payments.verify")} />}
-          {activeSection === "catalog" && <CatalogPanel />}
-          {activeSection === "inventory" && <InventoryPanel />}
-          {activeSection === "apartments" && <ApartmentsPanel />}
-          {activeSection === "customers" && <CustomersPanel />}
-          {activeSection === "contracts" && <ContractsPanel canManage={has("contracts.manage")} />}
-          {activeSection === "reports" && (
-            <ReportsExpensesPanel canViewReports={has("reports.view")} canManageExpenses={has("expenses.manage")} />
-          )}
-          {activeSection === "settings" && (
-            <SettingsStaffPanel canManageSettings={has("settings.manage")} canManageUsers={has("users.manage")} />
-          )}
-        </section>
-      </main>
+          <nav className="flex-1 overflow-y-auto px-2.5 py-3">
+            {groupedNav.map((group) => (
+              <div key={group.title} className="mb-4">
+                <p className="px-2 pb-1.5 text-[10px] font-bold uppercase tracking-wider text-ink/40">
+                  {group.title}
+                </p>
+                <div className="flex flex-col gap-0.5">
+                  {group.items.map((item) => {
+                    const Icon = item.icon;
+                    const active = item.id === activeSection;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => {
+                          setSection(item.id);
+                          setMenuOpen(false);
+                        }}
+                        className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs font-medium transition ${
+                          active ? "bg-leaf text-white shadow-sm" : "text-ink/70 hover:bg-black/5 hover:text-ink"
+                        }`}
+                      >
+                        <Icon className="size-4 shrink-0" aria-hidden />
+                        <span className="truncate">{item.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
+          </nav>
+
+          <div className="border-t border-black/10 p-3">
+            <div className="flex items-center gap-2.5 rounded-lg px-1 py-1.5">
+              <span className="flex size-9 items-center justify-center rounded-full bg-leaf/10 text-xs font-bold text-leaf">
+                {initials}
+              </span>
+              <div className="min-w-0">
+                <p className="truncate text-xs font-semibold">{staff.data.fullName}</p>
+                <p className="truncate text-[11px] capitalize text-ink/55">{staff.data.role}</p>
+              </div>
+            </div>
+            <div className="mt-2 grid grid-cols-2 gap-2">
+              <a
+                href="/shop/"
+                className="inline-flex h-8 items-center justify-center gap-1 rounded-lg border border-black/10 text-[11px] font-semibold text-ink hover:bg-black/5"
+              >
+                <ExternalLink className="size-3" aria-hidden />
+                Shop
+              </a>
+              <Button
+                variant="outline"
+                className="h-8 gap-1 px-2 text-[11px]"
+                disabled={logout.isPending}
+                onClick={() => logout.mutate()}
+              >
+                <LogOut className="size-3" aria-hidden />
+                Sign out
+              </Button>
+            </div>
+          </div>
+        </aside>
+
+        <div className="flex min-w-0 flex-1 flex-col">
+          <header className="sticky top-0 z-20 flex items-center justify-between gap-3 border-b border-black/10 bg-cream/95 px-4 py-3 backdrop-blur md:px-6">
+            <div className="flex min-w-0 items-center gap-2.5">
+              <Button
+                variant="outline"
+                className="h-9 w-9 shrink-0 px-0 lg:hidden"
+                onClick={() => setMenuOpen(true)}
+                aria-label="Open menu"
+              >
+                <Menu className="size-4" aria-hidden />
+              </Button>
+              <div className="min-w-0">
+                <h1 className="truncate text-base font-bold">{activeItem?.label ?? "Dashboard"}</h1>
+                <p className="hidden truncate text-xs text-ink/60 sm:block">{activeItem?.description}</p>
+              </div>
+            </div>
+            <span className="hidden items-center gap-1.5 rounded-full bg-leaf/8 px-2.5 py-1 text-xs font-medium text-leaf sm:inline-flex">
+              <span className="size-1.5 rounded-full bg-leaf" aria-hidden />
+              Live workspace
+            </span>
+          </header>
+
+          <main className="mx-auto w-full max-w-7xl flex-1 p-4 md:p-6">
+            <section>
+              {activeSection === "overview" && <OverviewPanel canViewContracts={has("contracts.view", "contracts.manage")} />}
+              {activeSection === "orders" && <OrdersPanel />}
+              {activeSection === "walkin" && <WalkInPanel />}
+              {activeSection === "deliveries" && <DeliveriesPanel canManage={has("deliveries.manage", "orders.manage")} />}
+              {activeSection === "milk-deliveries" && (
+                <ContractDeliveriesPanel canRecord={has("contracts.manage", "deliveries.manage", "deliveries.own")} />
+              )}
+              {activeSection === "payments" && <PaymentsPanel canVerify={has("payments.verify")} />}
+              {activeSection === "catalog" && <CatalogPanel />}
+              {activeSection === "inventory" && <InventoryPanel />}
+              {activeSection === "apartments" && <ApartmentsPanel />}
+              {activeSection === "customers" && <CustomersPanel />}
+              {activeSection === "contracts" && <ContractsPanel canManage={has("contracts.manage")} />}
+              {activeSection === "reports" && (
+                <ReportsExpensesPanel canViewReports={has("reports.view")} canManageExpenses={has("expenses.manage")} />
+              )}
+              {activeSection === "settings" && (
+                <SettingsStaffPanel canManageSettings={has("settings.manage")} canManageUsers={has("users.manage")} />
+              )}
+            </section>
+          </main>
+        </div>
+      </div>
     </>
   );
 }

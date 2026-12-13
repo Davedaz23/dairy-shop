@@ -1,4 +1,17 @@
 export type ContractStatus = "DRAFT" | "ACTIVE" | "EXPIRED" | "TERMINATED" | "RENEWED";
+export type ContractDeliveryStatus = "DELIVERED" | "SKIPPED";
+
+export type ContractDelivery = {
+  id: string;
+  contractId: string;
+  deliveryDate: string;
+  quantity: string;
+  status: ContractDeliveryStatus;
+  note: string | null;
+  recordedById: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
 
 export type ContractRef = {
   id: string;
@@ -44,6 +57,17 @@ export type MilkContract = {
   renewalDate: string | null;
   terminatedAt: string | null;
   terminationReason: string | null;
+  deliveries: ContractDelivery[];
+  deliveredQuantity: string;
+  amountDue: string;
+  deliveryCount: number;
+  skippedCount: number;
+  recordedCount: number;
+  settledAt: string | null;
+  settledQuantity: string | null;
+  settledAmount: string | null;
+  settlementNote: string | null;
+  paidAt: string | null;
   createdById: string | null;
   updatedById: string | null;
   createdAt: string;
@@ -78,7 +102,48 @@ export type ContractSummary = {
   expiringSoon: number;
   expired: number;
   totalContractedQuantity: string;
+  todayDeliveries: number;
+  todayDelivered: number;
+  todayPending: number;
+  settlementsPending: number;
   warningDays: number;
+};
+
+export type ContractDailyItem = {
+  contractId: string;
+  contractNumber: string;
+  customerName: string;
+  customerPhone: string;
+  building: string;
+  block: string | null;
+  floor: string;
+  apartment: string;
+  productName: string;
+  unitLabel: string;
+  contractedQuantity: string;
+  unitPrice: string;
+  contractStatus: ContractStatus;
+  deliveryDays: string | null;
+  isDue: boolean;
+  delivery: {
+    id: string;
+    status: ContractDeliveryStatus;
+    quantity: string;
+    note: string | null;
+    recordedById: string | null;
+    updatedAt: string;
+  } | null;
+};
+
+export type ContractDailyResponse = {
+  date: string;
+  dueCount: number;
+  deliveredCount: number;
+  skippedCount: number;
+  pendingCount: number;
+  deliveredQuantity: string;
+  amountDue: string;
+  items: ContractDailyItem[];
 };
 
 export type ContractCustomerOption = {

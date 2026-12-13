@@ -46,6 +46,7 @@ beforeAll(() => {
 
 beforeEach(async () => {
   vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({ ok: true })));
+  await db.contractDelivery.deleteMany();
   await db.contractHistory.deleteMany();
   await db.milkContract.deleteMany();
   await db.notificationLog.deleteMany();
@@ -269,5 +270,209 @@ describe("Milk contract management", () => {
     const summaryRes = await request(app).get("/api/v1/contracts/summary").auth(ownerToken, { type: "bearer" });
     expect(summaryRes.body.data.expired).toBe(1);
     expect(summaryRes.body.data.totalActive).toBe(0);
+  });
+
+  it("records daily deliveries and recalculates daily totals", async () => {
+    const ownerToken = await loginStaff("owner");
+    const product = await seedProduct(ownerToken);
+    await authCustomer(404, "Marta");
+    const customer = await db.customer.findUniqueOrThrow({ where: { telegramId: 404n } });
+    const day = dateOffset(0);
+
+    const createRes = await request(app)
+      .post("/api/v1/contracts")
+      .auth(ownerToken, { type: "bearer" })
+      .send({
+        ...contractPayload(customer.id, product.id),
+        startDate: day,
+        endDate: dateOffset(10),
+        deliveryDays: "Daily",
+      });
+    expect(createRes.status).toBe(201);
+    const contractId = createRes.body.data.id as string;
+
+    const activateRes = await request(app)
+      .post(`/api/v1/contracts/${contractId}/activate`)
+      .auth(ownerToken, { type: "bearer" });
+    expect(activateRes.status).toBe(200);
+
+    const dailyRes = await request(app)
+      .get(`/api/v1/contracts/daily?date=${day}`)
+      .auth(ownerToken, { type: "bearer" });
+    expect(dailyRes.status).toBe(200);
+    expect(dailyRes.body.data.dueCount).toBe(1);
+    expect(dailyRes.body.data.pendingCount).toBe(1);
+    expect(dailyRes.body.data.items[0].contractId).toBe(contractId);
+    expect(dailyRes.body.data.items[0].contractedQuantity).toBe("10.000");
+
+    const recordRes = await request(app)
+      .post(`/api/v1/contracts/${contractId}/deliveries`)
+      .auth(ownerToken, { type: "bearer" })
+      .send({ deliveryDate: day, status: "DELIVERED", quantity: 8.5, note: "Left at door" });
+    expect(recordRes.status).toBe(200);
+    expect(recordRes.body.data.deliveryCount).toBe(1);
+    expect(recordRes.body.data.deliveredQuantity).toBe("8.500");
+    expect(recordRes.body.data.amountDue).toBe("680.00");
+    expect(recordRes.body.data.deliveries[0].note).toBe("Left at door");
+
+    const afterDelivery = await request(app)
+      .get(`/api/v1/contracts/daily?date=${day}`)
+      .auth(ownerToken, { type: "bearer" });
+    expect(afterDelivery.body.data.deliveredCount).toBe(1);
+    expect(afterDelivery.body.data.pendingCount).toBe(0);
+    expect(afterDelivery.body.data.deliveredQuantity).toBe("8.500");
+    expect(afterDelivery.body.data.amountDue).toBe("680.00");
+    expect(afterDelivery.body.data.items[0].delivery.status).toBe("DELIVERED");
+
+    const skipRes = await request(app)
+      .post(`/api/v1/contracts/${contractId}/deliveries`)
+      .auth(ownerToken, { type: "bearer" })
+      .send({ deliveryDate: day, status: "SKIPPED", note: "Customer away" });
+    expect(skipRes.status).toBe(200);
+    expect(skipRes.body.data.deliveryCount).toBe(0);
+    expect(skipRes.body.data.recordedCount).toBe(1);
+    expect(skipRes.body.data.skippedCount).toBe(1);
+    expect(skipRes.body.data.deliveredQuantity).toBe("0.000");
+    expect(skipRes.body.data.amountDue).toBe("0.00");
+
+    const deliveryId = skipRes.body.data.deliveries[0].id as string;
+    const removeRes = await request(app)
+      .delete(`/api/v1/contracts/${contractId}/deliveries/${deliveryId}`)
+      .auth(ownerToken, { type: "bearer" });
+    expect(removeRes.status).toBe(200);
+    expect(removeRes.body.data.deleted).toBe(true);
+
+    const finalDaily = await request(app)
+      .get(`/api/v1/contracts/daily?date=${day}`)
+      .auth(ownerToken, { type: "bearer" });
+    expect(finalDaily.body.data.pendingCount).toBe(1);
+    expect(finalDaily.body.data.deliveredCount).toBe(0);
+    expect(finalDaily.body.data.skippedCount).toBe(0);
+  });
+
+  it("settles ended contracts from actual deliveries and records payment", async () => {
+    const ownerToken = await loginStaff("owner");
+    const product = await seedProduct(ownerToken);
+    await authCustomer(505, "Hana");
+    const customer = await db.customer.findUniqueOrThrow({ where: { telegramId: 505n } });
+    const startDate = dateOffset(-10);
+    const deliveryDate = dateOffset(-2);
+
+    const createRes = await request(app)
+      .post("/api/v1/contracts")
+      .auth(ownerToken, { type: "bearer" })
+      .send({
+        ...contractPayload(customer.id, product.id),
+        startDate,
+        endDate: dateOffset(10),
+        deliveryDays: "Daily",
+        status: "ACTIVE",
+      });
+    expect(createRes.status).toBe(201);
+    const contractId = createRes.body.data.id as string;
+
+    const recordRes = await request(app)
+      .post(`/api/v1/contracts/${contractId}/deliveries`)
+      .auth(ownerToken, { type: "bearer" })
+      .send({ deliveryDate, status: "DELIVERED", quantity: 6 });
+    expect(recordRes.status).toBe(200);
+    const deliveryId = recordRes.body.data.deliveries[0].id as string;
+
+    await db.milkContract.update({
+      where: { id: contractId },
+      data: { endDate: new Date(`${dateOffset(-1)}T00:00:00.000Z`) },
+    });
+
+    const settleRes = await request(app)
+      .post(`/api/v1/contracts/${contractId}/settle`)
+      .auth(ownerToken, { type: "bearer" })
+      .send({ note: "End of contract" });
+    expect(settleRes.status).toBe(200);
+    expect(settleRes.body.data.settledQuantity).toBe("6.000");
+    expect(settleRes.body.data.settledAmount).toBe("480.00");
+    expect(settleRes.body.data.settlementNote).toBe("End of contract");
+    expect(settleRes.body.data.settledAt).toBeTruthy();
+    expect(settleRes.body.data.paidAt).toBeNull();
+
+    const blockedDelivery = await request(app)
+      .post(`/api/v1/contracts/${contractId}/deliveries`)
+      .auth(ownerToken, { type: "bearer" })
+      .send({ deliveryDate, status: "DELIVERED", quantity: 2 });
+    expect(blockedDelivery.status).toBe(409);
+
+    const blockedDelete = await request(app)
+      .delete(`/api/v1/contracts/${contractId}/deliveries/${deliveryId}`)
+      .auth(ownerToken, { type: "bearer" });
+    expect(blockedDelete.status).toBe(409);
+
+    const blockedSettle = await request(app)
+      .post(`/api/v1/contracts/${contractId}/settle`)
+      .auth(ownerToken, { type: "bearer" })
+      .send({});
+    expect(blockedSettle.status).toBe(409);
+
+    const payRes = await request(app)
+      .post(`/api/v1/contracts/${contractId}/mark-paid`)
+      .auth(ownerToken, { type: "bearer" })
+      .send({ note: "Cash received" });
+    expect(payRes.status).toBe(200);
+    expect(payRes.body.data.paidAt).toBeTruthy();
+
+    const payAgain = await request(app)
+      .post(`/api/v1/contracts/${contractId}/mark-paid`)
+      .auth(ownerToken, { type: "bearer" })
+      .send({});
+    expect(payAgain.status).toBe(200);
+    expect(payAgain.body.data.paidAt).toBe(payRes.body.data.paidAt);
+
+    const detailRes = await request(app)
+      .get(`/api/v1/contracts/${contractId}`)
+      .auth(ownerToken, { type: "bearer" });
+    const actions = detailRes.body.data.history.map((entry: { action: string }) => entry.action);
+    expect(actions).toContain("SETTLED");
+    expect(actions).toContain("PAID");
+  });
+
+  it("requires an ended contract before settlement and settlement before payment", async () => {
+    const ownerToken = await loginStaff("owner");
+    const product = await seedProduct(ownerToken);
+    await authCustomer(606, "Yonas");
+    const customer = await db.customer.findUniqueOrThrow({ where: { telegramId: 606n } });
+    const day = dateOffset(0);
+
+    const createRes = await request(app)
+      .post("/api/v1/contracts")
+      .auth(ownerToken, { type: "bearer" })
+      .send({
+        ...contractPayload(customer.id, product.id),
+        startDate: day,
+        endDate: dateOffset(10),
+        deliveryDays: "Daily",
+      });
+    expect(createRes.status).toBe(201);
+    const contractId = createRes.body.data.id as string;
+
+    await request(app)
+      .post(`/api/v1/contracts/${contractId}/activate`)
+      .auth(ownerToken, { type: "bearer" })
+      .expect(200);
+
+    await request(app)
+      .post(`/api/v1/contracts/${contractId}/deliveries`)
+      .auth(ownerToken, { type: "bearer" })
+      .send({ deliveryDate: day, status: "DELIVERED", quantity: 4 })
+      .expect(200);
+
+    const earlyPayment = await request(app)
+      .post(`/api/v1/contracts/${contractId}/mark-paid`)
+      .auth(ownerToken, { type: "bearer" })
+      .send({});
+    expect(earlyPayment.status).toBe(409);
+
+    const earlySettle = await request(app)
+      .post(`/api/v1/contracts/${contractId}/settle`)
+      .auth(ownerToken, { type: "bearer" })
+      .send({});
+    expect(earlySettle.status).toBe(409);
   });
 });
