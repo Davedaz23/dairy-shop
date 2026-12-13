@@ -76,6 +76,14 @@ enum NotificationStatus {
   FAILED
 }
 
+enum ContractStatus {
+  DRAFT
+  ACTIVE
+  EXPIRED
+  TERMINATED
+  RENEWED
+}
+
 model Role {
   id          String           @id @default(uuid()) @db.Uuid
   name        String           @unique
@@ -141,6 +149,7 @@ model Customer {
   updatedAt  DateTime          @updatedAt @db.Timestamptz(3)
   addresses  CustomerAddress[]
   orders     Order[]
+  contracts  MilkContract[]
 }
 
 model ApartmentBuilding {
@@ -230,6 +239,7 @@ model Product {
   batches           ProductBatch[]
   movements         InventoryMovement[]
   orderItems        OrderItem[]
+  contracts         MilkContract[]
 
   @@index([categoryId, isActive])
 }
@@ -422,6 +432,64 @@ model NotificationLog {
   createdAt     DateTime           @default(now()) @db.Timestamptz(3)
 
   @@index([status, nextAttemptAt])
+}
+
+/// A customer's agreed milk supply contract. Historical rows are never overwritten;
+/// renewals create a new row linked through `renewedFromId`.
+model MilkContract {
+  id                   String          @id @default(uuid()) @db.Uuid
+  contractNumber       Int             @unique @default(autoincrement())
+  customerId           String          @db.Uuid
+  customer             Customer        @relation(fields: [customerId], references: [id])
+  customerName         String
+  customerPhone        String
+  building             String
+  block                String?
+  floor                String
+  apartment            String
+  productId            String          @db.Uuid
+  product              Product         @relation(fields: [productId], references: [id])
+  productName          String
+  unitLabel            String
+  quantity             Decimal         @db.Decimal(12, 3)
+  unitPrice            Decimal         @db.Decimal(12, 2)
+  totalValue           Decimal         @db.Decimal(12, 2)
+  startDate            DateTime        @db.Date
+  endDate              DateTime        @db.Date
+  paymentArrangement   String
+  deliveryArrangement  String?
+  deliveryDays         String?
+  status               ContractStatus  @default(DRAFT)
+  notes                String?
+  renewedFromId        String?         @db.Uuid
+  renewedFrom          MilkContract?   @relation("ContractRenewal", fields: [renewedFromId], references: [id])
+  renewals             MilkContract[]  @relation("ContractRenewal")
+  renewalDate          DateTime?       @db.Timestamptz(3)
+  terminatedAt         DateTime?       @db.Timestamptz(3)
+  terminationReason    String?
+  createdById          String?         @db.Uuid
+  updatedById          String?         @db.Uuid
+  createdAt            DateTime        @default(now()) @db.Timestamptz(3)
+  updatedAt            DateTime        @updatedAt @db.Timestamptz(3)
+  history              ContractHistory[]
+
+  @@index([status, endDate])
+  @@index([customerId])
+  @@index([renewedFromId])
+}
+
+model ContractHistory {
+  id            String       @id @default(uuid()) @db.Uuid
+  contractId    String       @db.Uuid
+  contract      MilkContract @relation(fields: [contractId], references: [id], onDelete: Cascade)
+  action        String
+  changedById   String?      @db.Uuid
+  changedByName String
+  note          String?
+  details       Json?
+  createdAt     DateTime     @default(now()) @db.Timestamptz(3)
+
+  @@index([contractId, createdAt])
 }
 
 /// Telegram update ids already handled, so redelivery does nothing.

@@ -8,7 +8,7 @@ const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.
 const ROLES: Record<string, string[]> = {
   owner: ["dashboard.view", "products.manage", "inventory.manage", "customers.view", "apartments.manage",
     "orders.manage", "payments.verify", "deliveries.manage", "deliveries.own", "sales.walkin",
-    "expenses.manage", "reports.view", "settings.manage", "users.manage"],
+    "expenses.manage", "reports.view", "settings.manage", "users.manage", "contracts.view", "contracts.manage"],
   cashier: ["sales.walkin", "orders.manage"],
   delivery: ["deliveries.own"],
 };

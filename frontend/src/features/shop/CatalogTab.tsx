@@ -33,6 +33,7 @@ export function CatalogTab({
   const [selectedCategory, setSelectedCategory] = useState<string>("ALL");
   const [search, setSearch] = useState("");
   const [assistantOpen, setAssistantOpen] = useState(false);
+  const [qtyDrafts, setQtyDrafts] = useState<Record<string, string>>({});
 
   const qtyMap = new Map(cart.map((c) => [c.productId, c.quantity]));
   const trimmedSearch = search.trim();
@@ -52,6 +53,7 @@ export function CatalogTab({
     const minQty = Number(p.minOrderQuantity);
     const maxQty = Number(p.stockQuantity);
     const step = minQty > 0 && minQty < 1 ? minQty : 1;
+    const defaultQty = minQty > 0 && minQty < 1 ? Math.min(maxQty, 1) : minQty;
     const roundQty = (v: number) => Math.round(v * 1000) / 1000;
     const displayName = language === "am" && p.nameAm ? p.nameAm : p.name;
     const categoryName = language === "am" && p.category.nameAm ? p.category.nameAm : p.category.name;
@@ -101,7 +103,7 @@ export function CatalogTab({
             <Button
               type="button"
               className="h-8 px-3 text-xs"
-              onClick={() => onSetQty(p.id, minQty)}
+              onClick={() => { setQtyDrafts((prev) => { const n = { ...prev }; delete n[p.id]; return n; }); onSetQty(p.id, defaultQty); }}
             >
               <Plus className="size-3.5" aria-hidden />
               {t.add}
@@ -112,17 +114,45 @@ export function CatalogTab({
                 type="button"
                 aria-label="Decrease"
                 className="flex size-7 items-center justify-center rounded text-leaf hover:bg-leaf/10"
-                onClick={() => onSetQty(p.id, qty <= minQty ? 0 : roundQty(Math.max(0, qty - step)))}
+                onClick={() => { setQtyDrafts((prev) => { const n = { ...prev }; delete n[p.id]; return n; }); onSetQty(p.id, qty <= minQty ? 0 : roundQty(Math.max(0, qty - step))); }}
               >
                 <Minus className="size-3.5" />
               </button>
-              <span className="min-w-6 text-center text-xs font-semibold">{formatQty(qty)}</span>
+              <input
+                type="text"
+                inputMode="decimal"
+                value={qtyDrafts[p.id] ?? formatQty(qty)}
+                aria-label={t.qty}
+                className="w-12 bg-transparent text-center text-xs font-semibold outline-none"
+                onChange={(e) => {
+                  const raw = e.target.value.replace(",", ".");
+                  if (!/^\d*\.?\d*$/.test(raw)) return;
+                  setQtyDrafts((prev) => ({ ...prev, [p.id]: raw }));
+                  if (raw === "" || raw === "." || raw.endsWith(".")) return;
+                  const v = Number(raw);
+                  if (!Number.isFinite(v) || v <= 0) return;
+                  onSetQty(p.id, roundQty(Math.min(maxQty, v)));
+                }}
+                onBlur={() => {
+                  const raw = (qtyDrafts[p.id] ?? String(qty)).trim();
+                  const v = Number(raw);
+                  if (!raw || !Number.isFinite(v) || v <= 0) {
+                    setQtyDrafts((prev) => { const n = { ...prev }; delete n[p.id]; return n; });
+                    onSetQty(p.id, 0);
+                    return;
+                  }
+                  const clamped = roundQty(Math.min(maxQty, Math.max(minQty > 0 ? minQty : 0.001, v)));
+                  setQtyDrafts((prev) => { const n = { ...prev }; delete n[p.id]; return n; });
+                  onSetQty(p.id, clamped);
+                }}
+                onFocus={(e) => e.target.select()}
+              />
               <button
                 type="button"
                 aria-label="Increase"
                 disabled={roundQty(qty + step) > maxQty}
                 className="flex size-7 items-center justify-center rounded text-leaf hover:bg-leaf/10 disabled:opacity-40"
-                onClick={() => onSetQty(p.id, roundQty(Math.min(maxQty, qty + step)))}
+                onClick={() => { setQtyDrafts((prev) => { const n = { ...prev }; delete n[p.id]; return n; }); onSetQty(p.id, roundQty(Math.min(maxQty, qty + step))); }}
               >
                 <Plus className="size-3.5" />
               </button>

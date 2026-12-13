@@ -40,6 +40,8 @@ beforeAll(() => {
 
 beforeEach(async () => {
   vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({ ok: true })));
+  await db.contractHistory.deleteMany();
+  await db.milkContract.deleteMany();
   await db.notificationLog.deleteMany();
   await db.deliveryStatusHistory.deleteMany();
   await db.deliveryAssignment.deleteMany();
@@ -227,8 +229,8 @@ describe("End-to-end dairy ordering, inventory, payments, deliveries, walk-in sa
     const lateBatch = await db.productBatch.findUniqueOrThrow({
       where: { productId_batchNumber: { productId: yogurt.id, batchNumber: "Y-LATE" } },
     });
-    expect(earlyBatch.remainingQuantity.toString()).toBe("8.000");
-    expect(lateBatch.remainingQuantity.toString()).toBe("10.000");
+    expect(Number(earlyBatch.remainingQuantity)).toBe(8);
+    expect(Number(lateBatch.remainingQuantity)).toBe(10);
 
     // Customer isolation: other customer cannot read order.
     const forbiddenOrder = await request(app).get(`/api/v1/orders/${order.id}`).auth(otherCustomerToken, { type: "bearer" });
@@ -332,7 +334,7 @@ describe("End-to-end dairy ordering, inventory, payments, deliveries, walk-in sa
     expect(statuses).toEqual([201, 409]);
 
     const afterRace = await db.product.findUniqueOrThrow({ where: { id: prod.id } });
-    expect(afterRace.stockQuantity.toString()).toBe("0.000");
+    expect(Number(afterRace.stockQuantity)).toBe(0);
 
     // Cancel the winning order and verify stock returns to 2 and cancelled order is excluded from sales.
     const winner = r1.status === 201 ? r1.body.data : r2.body.data;
@@ -342,7 +344,7 @@ describe("End-to-end dairy ordering, inventory, payments, deliveries, walk-in sa
     expect(cancelRes.body.data.status).toBe("CANCELLED");
 
     const afterCancel = await db.product.findUniqueOrThrow({ where: { id: prod.id } });
-    expect(afterCancel.stockQuantity.toString()).toBe("2.000");
+    expect(Number(afterCancel.stockQuantity)).toBe(2);
 
     const report = await request(app).get("/api/v1/reports/sales?period=daily").auth(ownerToken, { type: "bearer" });
     expect(report.body.data.orderCount).toBe(0);

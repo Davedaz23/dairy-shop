@@ -5,6 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { adminApi } from "@/lib/adminClient";
 import { formatEtb, formatQty } from "@/lib/format";
+import type { ContractSummary } from "@/types/contracts";
 
 type DashboardData = {
   date: string;
@@ -35,7 +36,7 @@ type AlertsData = {
   expiryWarningDays: number;
 };
 
-export function OverviewPanel() {
+export function OverviewPanel({ canViewContracts = false }: { canViewContracts?: boolean }) {
   const dash = useQuery({
     queryKey: ["admin-dashboard"],
     queryFn: () => adminApi<DashboardData>("/reports/dashboard"),
@@ -43,6 +44,11 @@ export function OverviewPanel() {
   const alerts = useQuery({
     queryKey: ["admin-alerts"],
     queryFn: () => adminApi<AlertsData>("/inventory/alerts"),
+  });
+  const contracts = useQuery({
+    queryKey: ["admin-contract-summary"],
+    queryFn: () => adminApi<ContractSummary>("/contracts/summary"),
+    enabled: canViewContracts,
   });
 
   if (dash.isPending) return <p className="text-sm text-ink/70">Loading overview...</p>;
@@ -70,6 +76,25 @@ export function OverviewPanel() {
           </Card>
         ))}
       </div>
+
+      {canViewContracts && contracts.data && (
+        <Card className="flex flex-col gap-2">
+          <h2 className="text-sm font-semibold">Milk Contracts</h2>
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+            {[
+              { label: "Active Contracts", value: String(contracts.data.totalActive) },
+              { label: "Expiring Soon", value: String(contracts.data.expiringSoon) },
+              { label: "Expired Contracts", value: String(contracts.data.expired) },
+              { label: "Contracted Milk", value: `${formatQty(contracts.data.totalContractedQuantity)} L` },
+            ].map((item) => (
+              <div key={item.label}>
+                <p className="text-xs text-ink/65">{item.label}</p>
+                <p className="mt-0.5 text-base font-bold text-ink">{item.value}</p>
+              </div>
+            ))}
+          </div>
+        </Card>
+      )}
 
       {alerts.data && (alerts.data.lowStock.length > 0 || alerts.data.expiring.length > 0) && (
         <div className="grid gap-3 md:grid-cols-2">

@@ -11,6 +11,7 @@ import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { ApartmentsPanel } from "@/features/admin/ApartmentsPanel";
 import { CatalogPanel } from "@/features/admin/CatalogPanel";
+import { ContractsPanel } from "@/features/admin/ContractsPanel";
 import { CustomersPanel } from "@/features/admin/CustomersPanel";
 import { DeliveriesPanel } from "@/features/admin/DeliveriesPanel";
 import { InventoryPanel } from "@/features/admin/InventoryPanel";
@@ -50,6 +51,7 @@ type Section =
   | "payments"
   | "apartments"
   | "customers"
+  | "contracts"
   | "reports"
   | "settings";
 
@@ -127,6 +129,7 @@ export default function Admin() {
     { id: "inventory", label: "Inventory", show: has("inventory.manage") },
     { id: "apartments", label: "Apartments", show: has("apartments.manage") },
     { id: "customers", label: "Customers", show: has("customers.view") },
+    { id: "contracts", label: "Contracts", show: has("contracts.view", "contracts.manage") },
     { id: "reports", label: "Reports & Expenses", show: has("reports.view", "expenses.manage") },
     { id: "settings", label: "Settings & Staff", show: has("settings.manage", "users.manage") },
   ];
@@ -235,7 +238,7 @@ export default function Admin() {
         </nav>
 
         <section>
-          {activeSection === "overview" && <OverviewPanel />}
+          {activeSection === "overview" && <OverviewPanel canViewContracts={has("contracts.view", "contracts.manage")} />}
           {activeSection === "orders" && <OrdersPanel />}
           {activeSection === "walkin" && <WalkInPanel />}
           {activeSection === "deliveries" && <DeliveriesPanel canManage={has("deliveries.manage", "orders.manage")} />}
@@ -244,6 +247,7 @@ export default function Admin() {
           {activeSection === "inventory" && <InventoryPanel />}
           {activeSection === "apartments" && <ApartmentsPanel />}
           {activeSection === "customers" && <CustomersPanel />}
+          {activeSection === "contracts" && <ContractsPanel canManage={has("contracts.manage")} />}
           {activeSection === "reports" && (
             <ReportsExpensesPanel canViewReports={has("reports.view")} canManageExpenses={has("expenses.manage")} />
           )}

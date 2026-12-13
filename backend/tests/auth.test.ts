@@ -28,6 +28,8 @@ beforeAll(async () => {
   if (!new URL(process.env.DATABASE_URL!).pathname.endsWith("_test")) throw new Error("DATABASE_URL must end in _test");
 });
 beforeEach(async () => {
+  await db.contractHistory.deleteMany();
+  await db.milkContract.deleteMany();
   await db.refreshToken.deleteMany();
   await db.auditLog.deleteMany();
   await db.adminUser.deleteMany();

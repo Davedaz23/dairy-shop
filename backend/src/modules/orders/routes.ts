@@ -7,7 +7,7 @@ import { requireCaller, requireCustomer, requireStaff } from "../../middleware/a
 import { recordAudit } from "../../utils/audit.js";
 import { HttpError, ok } from "../../utils/http.js";
 import { clientIp } from "../../utils/ip.js";
-import { formatEtb, formatOrderNumber, formatQty, fromCents, lineTotalCents, toCents, toMilli } from "../../utils/money.js";
+import { formatEtb, formatOrderNumber, formatQty, fromCents, fromMilli, lineTotalCents, toCents, toMilli } from "../../utils/money.js";
 import { deductStock, restoreOrderStock } from "../inventory/service.js";
 import { flushPendingNotifications, notifyAdmins, queueNotification } from "../notifications/service.js";
 import { syncOrderPaymentStatus } from "../payments/routes.js";
@@ -89,9 +89,9 @@ export function serializeOrder(o: FullOrder) {
     fulfillment: o.fulfillment,
     status: o.status,
     paymentStatus: o.paymentStatus,
-    subtotal: o.subtotal.toString(),
-    deliveryFee: o.deliveryFee.toString(),
-    total: o.total.toString(),
+    subtotal: fromCents(toCents(o.subtotal)),
+    deliveryFee: fromCents(toCents(o.deliveryFee)),
+    total: fromCents(toCents(o.total)),
     addressSnapshot: o.addressSnapshot,
     scheduledSlot: o.scheduledSlot,
     note: o.note,
@@ -110,14 +110,14 @@ export function serializeOrder(o: FullOrder) {
       productName: i.productName,
       unitLabel: i.unitLabel,
       categoryName: i.categoryName,
-      unitPrice: i.unitPrice.toString(),
-      quantity: i.quantity.toString(),
-      lineTotal: i.lineTotal.toString(),
+      unitPrice: fromCents(toCents(i.unitPrice)),
+      quantity: fromMilli(toMilli(i.quantity)),
+      lineTotal: fromCents(toCents(i.lineTotal)),
     })),
     payments: o.payments.map((p) => ({
       id: p.id,
       kind: p.kind,
-      amount: p.amount.toString(),
+      amount: fromCents(toCents(p.amount)),
       reference: p.reference,
       status: p.status,
       methodName: p.paymentMethod.name,
