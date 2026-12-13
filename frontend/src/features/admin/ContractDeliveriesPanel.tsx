@@ -8,6 +8,7 @@ import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { adminApi } from "@/lib/adminClient";
 import { formatEtb, formatQty, todayAddisDate } from "@/lib/format";
+import { sweetConfirm } from "@/lib/sweetalert";
 import type { ContractDailyItem, ContractDailyResponse } from "@/types/contracts";
 
 export function ContractDeliveriesPanel({ canRecord }: { canRecord: boolean }) {
@@ -244,8 +245,14 @@ export function ContractDeliveriesPanel({ canRecord }: { canRecord: boolean }) {
                           variant="outline"
                           className="h-9 border-red-300 px-3 text-xs text-red-700"
                           disabled={remove.isPending}
-                          onClick={() => {
-                            if (window.confirm(`Remove the delivery record for ${item.contractNumber}?`)) {
+                          onClick={async () => {
+                            const confirmed = await sweetConfirm({
+                              title: "Remove delivery record?",
+                              text: `This removes the record from ${item.contractNumber} and cannot be undone.`,
+                              confirmButtonText: "Remove Record",
+                              danger: true,
+                            });
+                            if (confirmed) {
                               remove.mutate({ contractId: item.contractId, deliveryId: item.delivery!.id });
                             }
                           }}

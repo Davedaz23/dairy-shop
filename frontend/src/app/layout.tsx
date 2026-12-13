@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
+import "sweetalert2/dist/sweetalert2.min.css";
 import "./globals.css";
 import { Providers } from "./providers";
 

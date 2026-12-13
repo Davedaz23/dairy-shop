@@ -9,6 +9,7 @@ import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { adminApi } from "@/lib/adminClient";
 import { formatAddisTime, formatEtb, formatQty, todayAddisDate } from "@/lib/format";
+import { sweetConfirm, sweetPrompt } from "@/lib/sweetalert";
 import type {
   ContractCustomerOption,
   ContractListResponse,
@@ -822,33 +823,48 @@ export function ContractsPanel({ canManage }: { canManage: boolean }) {
     renewContract.reset();
   };
 
-  const terminate = (contract: MilkContract) => {
-    const reason = window.prompt(`Terminate contract ${contract.contractNumber}? Optional reason:`);
+  const terminate = async (contract: MilkContract) => {
+    const reason = await sweetPrompt({
+      title: `Terminate ${contract.contractNumber}?`,
+      text: "This stops the contract immediately. You can add an optional reason.",
+      placeholder: "Optional reason",
+      confirmButtonText: "Terminate",
+      danger: true,
+    });
     if (reason === null) return;
     terminateContract.mutate({ id: contract.id, reason: reason.trim() || undefined });
   };
 
-  const settle = (contract: MilkContractDetail) => {
-    const note = window.prompt(
-      `Settle ${contract.contractNumber}?\n` +
-        `${formatQty(contract.deliveredQuantity)} delivered, amount due ${formatEtb(contract.amountDue)}.\n` +
-        "Optional settlement note:",
-    );
+  const settle = async (contract: MilkContractDetail) => {
+    const note = await sweetPrompt({
+      title: `Settle ${contract.contractNumber}?`,
+      text: `${formatQty(contract.deliveredQuantity)} delivered. Amount due: ${formatEtb(contract.amountDue)}. Add an optional settlement note.`,
+      placeholder: "Optional settlement note",
+      confirmButtonText: "Settle Contract",
+    });
     if (note === null) return;
     settleContract.mutate({ id: contract.id, note: note.trim() || undefined });
   };
 
-  const markContractPaid = (contract: MilkContractDetail) => {
-    const note = window.prompt(
-      `Record payment of ${formatEtb(contract.settledAmount ?? contract.amountDue)} for ${contract.contractNumber}?\n` +
-        "Optional note:",
-    );
+  const markContractPaid = async (contract: MilkContractDetail) => {
+    const note = await sweetPrompt({
+      title: `Record payment for ${contract.contractNumber}?`,
+      text: `Amount: ${formatEtb(contract.settledAmount ?? contract.amountDue)}. Add an optional payment note.`,
+      placeholder: "Optional payment note",
+      confirmButtonText: "Record Payment",
+    });
     if (note === null) return;
     markPaid.mutate({ id: contract.id, note: note.trim() || undefined });
   };
 
-  const removeDelivery = (contract: MilkContractDetail, deliveryId: string) => {
-    if (!window.confirm(`Remove this delivery record from ${contract.contractNumber}?`)) return;
+  const removeDelivery = async (contract: MilkContractDetail, deliveryId: string) => {
+    const confirmed = await sweetConfirm({
+      title: "Remove delivery record?",
+      text: `This removes the record from ${contract.contractNumber} and cannot be undone.`,
+      confirmButtonText: "Remove Record",
+      danger: true,
+    });
+    if (!confirmed) return;
     deleteDelivery.mutate({ contractId: contract.id, deliveryId });
   };
 
